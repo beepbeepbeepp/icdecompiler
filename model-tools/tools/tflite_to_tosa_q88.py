@@ -4,47 +4,33 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Generate TOSA MLIR in Q8.8 fixed point from a float model's weights.
+Generate TOSA MLIR in Q8.8 fixed point from a float TFLite model.
 
 Q8.8 is what the systolic array driver expects: int16 values with eight
 fractional bits, accumulated in int32. Starting from float weights keeps the
 conversion to a single rounding step.
 
-Layer shapes are read from the weights themselves; the architecture file only
-supplies what the weights cannot tell us, such as stride, padding, and where
-pooling happens. BatchNorm is folded into the preceding convolution by
-extract_weights_q88.py, so it never appears here.
+The layers, their order and their settings (stride, padding, pooling, ReLU)
+are read from the model by float_layers.py, the same reader the weight
+extractor uses. BatchNorm never appears here: the TFLite converter has folded
+it into the preceding convolution.
 
-Adding a layer type means writing one function and registering it in HANDLERS.
+Adding a layer type means reading it in float_layers.py, then writing one
+function here and registering it in HANDLERS.
 
 Usage:
-    python3 keras_to_tosa_q88.py savedmodelhar -o har_q88.mlir --name har_model
+    python3 tflite_to_tosa_q88.py model_float.tflite -o har_q88.mlir --name har_model
 """
 
 import argparse
 
-import numpy as np
-from savedmodel_layers import layer_names, batchnorm_for
+from float_layers import read_layers, Unsupported
 
 
 # A Q16.16 accumulator shifted back to Q8.8 is an exact >> 8. TOSA spells that
 # as a rescale with multiplier 2^30 and shift 38.
 RESCALE_MULT = 1073741824
 RESCALE_SHIFT = 38
-
-# What the weights cannot tell us: order, stride, padding, pooling.
-ARCH = [
-    ("conv1d",    dict(stride=2, pad="same", relu=True)),
-    ("maxpool1d", dict(pool=2)),
-    ("conv1d",    dict(stride=2, pad="same", relu=True)),
-    ("maxpool1d", dict(pool=2)),
-    ("conv1d",    dict(stride=1, pad="same", relu=True)),
-    ("gap",       dict()),
-    ("dense",     dict(relu=True)),
-    ("dense",     dict(relu=False)),
-]
-
-INPUT_LENGTH = 512
 
 
 def mlir_type(shape, dtype):
@@ -126,8 +112,7 @@ def handler(kind):
 @handler("conv1d")
 def _conv1d(b, st, cfg):
     """Conv1D as TOSA conv2d with height 1, then rescale back to Q8.8."""
-    w, _ = st["convs"].pop(0)
-    K, Cin, F = w.shape
+    F, _, K, Cin = cfg["w"].shape
     L = st["length"]
 
     if cfg["pad"] == "same":
@@ -224,8 +209,7 @@ def _gap(b, st, cfg):
 
 @handler("dense")
 def _dense(b, st, cfg):
-    w, _ = st["denses"].pop(0)
-    Cin, Cout = w.shape
+    _, Cin, Cout = cfg["w"].shape
 
     n_w = b.param([1, Cin, Cout], "i16", "w")
     n_b = b.param([Cout], "i32", "b")
@@ -256,64 +240,42 @@ def _dense(b, st, cfg):
     st["cur"] = n
     st["channels"] = Cout
 
-def input_length(path):
-    """Sequence length the SavedModel expects, read from its serving signature."""
-    import tensorflow as tf
-    for sig in tf.saved_model.load(path).signatures.values():
-        for spec in sig.structured_input_signature[1].values():
-            if spec.shape.rank == 3 and spec.shape[1] is not None:
-                return int(spec.shape[1])
-    return None
-
-def load_weights(path):
-    """Read variables from a SavedModel, folding BatchNorm into each conv."""
-    import tensorflow as tf
-    V = {v.name: v.numpy() for v in tf.saved_model.load(path).variables}
-
-    convs, denses = [], []
-    for name in layer_names(V, "conv1d"):
-        w = V[f"{name}/kernel:0"]
-        b = V[f"{name}/bias:0"]
-        bn = batchnorm_for(name, "conv1d")
-        if f"{bn}/gamma:0" in V:
-            s = V[f"{bn}/gamma:0"] / np.sqrt(V[f"{bn}/moving_variance:0"] + 1e-3)
-            w = w * s
-            b = (b - V[f"{bn}/moving_mean:0"]) * s + V[f"{bn}/beta:0"]
-        convs.append((w, b))
-    for name in layer_names(V, "dense"):
-        denses.append((V[f"{name}/kernel:0"], V[f"{name}/bias:0"]))
-    return convs, denses
-
-
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", help="SavedModel directory")
+    ap.add_argument("model", help="float .tflite model")
     ap.add_argument("-o", "--out", required=True)
     ap.add_argument("--name", default="model")
-    ap.add_argument("--length", type=int, default=None, help="input length; read from the model when omitted")
     args = ap.parse_args()
 
-    if args.length is None:
-        args.length = input_length(args.model) or INPUT_LENGTH
-    print(f"input length {args.length}")
-
-    convs, denses = load_weights(args.model)
-    print(f"{len(convs)} conv layers, {len(denses)} dense layers")
-
-    missing = sorted({k for k, _ in ARCH if k not in HANDLERS})
-    if missing:
-        print("unsupported layers:", ", ".join(missing))
+    try:
+        length, channels, layers = read_layers(args.model)
+    except Unsupported as why:
+        print(f"error: {why}")
         return 1
+    print(f"input length {length}")
+    print(f"{sum(k == 'conv1d' for k, _ in layers)} conv layers,"
+          f" {sum(k == 'dense' for k, _ in layers)} dense layers")
 
     b = Builder()
-    channels = convs[0][0].shape[1]
-    n_in = b.param([1, 1, args.length, channels], "i16", "input")
+    n_in = b.param([1, 1, length, channels], "i16", "input")
 
-    st = {"cur": n_in, "length": args.length, "channels": channels,
-          "convs": list(convs), "denses": list(denses)}
+    st = {"cur": n_in, "length": length, "channels": channels}
 
-    for kind, cfg in ARCH:
+    # Convolution and pooling work on [1, 1, length, channels]. The global
+    # average takes that down to [1, 1, channels], which is what a dense layer
+    # reads, so the two groups cannot be mixed.
+    pooled = False
+    for kind, cfg in layers:
+        if kind == "dense" and not pooled:
+            print("error: a dense layer comes before the global average "
+                  "pooling; Flatten is not taken by the Q8.8 path")
+            return 1
+        if kind != "dense" and pooled:
+            print(f"error: a {kind} layer comes after the global average "
+                  "pooling, which the Q8.8 path does not take")
+            return 1
         HANDLERS[kind](b, st, cfg)
+        pooled = pooled or kind == "gap"
 
     out_shape = [1, 1, st["channels"]]
     dst = b.fresh("dst")

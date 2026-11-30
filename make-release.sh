@@ -64,7 +64,7 @@ Compiler and model tools, ready to use without building LLVM.
 ## Use
 
     ./model-tools/build_model.sh --int8 model.tflite net -o out/
-    ./model-tools/build_model.sh --q88  savedmodel   net -o out/ --array
+    ./model-tools/build_model.sh --q88  model_float.tflite net -o out/ --array
 
 Produces net.c, net_weights.c, net_weights.h and net.mlir in out/.
 

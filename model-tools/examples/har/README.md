@@ -19,3 +19,7 @@ Then:
 ./build_model.sh --int8 examples/har/model_int8.tflite har -o out/
 ./build_model.sh --q88  examples/har/savedmodelhar    har -o out/ --array
 ```
+
+The second line converts the SavedModel to a float `.tflite` on the way, which
+needs TensorFlow. `tools/to_float_tflite.py` does that step on its own; with
+its output in hand, `--q88` runs without TensorFlow.

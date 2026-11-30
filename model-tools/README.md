@@ -24,8 +24,13 @@ One command, from model to C:
 ./build_model.sh --int8 model_int8.tflite har -o out/
 
 # float model to Q8.8, matmul goes to the systolic array
-./build_model.sh --q88 savedmodeldir har -o out/ --array
+./build_model.sh --q88 model_float.tflite har -o out/ --array
 ```
+
+The Q8.8 path reads a float `.tflite`. A SavedModel directory or a `.keras`
+file can be given in its place: it is converted first, with
+`tools/to_float_tflite.py`, and that is the only step of the Q8.8 path that
+needs TensorFlow.
 
 Produces four files in `out/`:
 
@@ -42,7 +47,7 @@ inference function.
 
 | | INT8 | Q8.8 |
 |---|---|---|
-| Input | quantized `.tflite` | float SavedModel |
+| Input | quantized `.tflite` | float `.tflite` |
 | Weights | 1 byte per value | 2 bytes per value |
 | Quantization | per-channel scale, calibrated | uniform scale |
 | Systolic array | needs conversion | direct |
@@ -72,8 +77,9 @@ points, and the accelerator path only takes Q8.8 for now, so with `--array`
 they still fall back to the CPU and stay correct.
 
 A model using an unsupported layer is rejected by name. Adding one means
-writing a function in `tools/tflite_to_tosa.py` or `tools/keras_to_tosa_q88.py`
-and registering it in `HANDLERS`.
+writing a function in `tools/tflite_to_tosa.py` and registering it in
+`HANDLERS`. For Q8.8 the layer is read in `tools/float_layers.py` first, and
+the function goes in `tools/tflite_to_tosa_q88.py`.
 
 ## Checking the output
 

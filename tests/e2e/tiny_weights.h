@@ -1,4 +1,4 @@
-/* Q8.8 weights generated from examples/tiny-cnn/savedmodel_tiny. Do not edit by hand. */
+/* Q8.8 weights generated from examples/tiny-cnn/tiny_cnn_float.tflite. Do not edit by hand. */
 #ifndef TINY_Q88_H
 #define TINY_Q88_H
 #include <stdint.h>

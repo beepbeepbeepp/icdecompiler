@@ -6,10 +6,12 @@
 # Turn a trained model into C source ready to compile for the target.
 #
 #   ./build_model.sh --int8 model_int8.tflite har -o out/
-#   ./build_model.sh --q88  savedmodeldir     har -o out/ --array
+#   ./build_model.sh --q88  model_float.tflite har -o out/ --array
 #
 # INT8 starts from a quantized .tflite and runs on the CPU.
-# Q8.8 starts from a float SavedModel and is what the systolic array expects.
+# Q8.8 starts from a float .tflite and is what the systolic array expects. A
+# SavedModel directory or a .keras file is taken as well: it is converted to a
+# float .tflite first, which is the one step that needs TensorFlow.
 #
 # Produces, in the output directory:
 #   <name>.mlir          model structure as TOSA
@@ -27,7 +29,8 @@ usage() {
 usage: build_model.sh --int8|--q88 <model> <name> [-o outdir] [--array] [-v]
 
   --int8    quantized .tflite input, INT8 weights
-  --q88     float SavedModel input, Q8.8 weights
+  --q88     float .tflite input, Q8.8 weights (a SavedModel directory or a
+            .keras file is converted first, which needs TensorFlow)
   --array   offload matmul to the systolic array (default: CPU only)
   -v        show TensorFlow's start-up messages as well
 EOF
@@ -54,7 +57,7 @@ done
 
 case "$FORMAT" in
     --int8) EXTRACT="extract_weights.py";     IMPORT="tflite_to_tosa.py" ;;
-    --q88)  EXTRACT="extract_weights_q88.py"; IMPORT="keras_to_tosa_q88.py" ;;
+    --q88)  EXTRACT="extract_weights_q88.py"; IMPORT="tflite_to_tosa_q88.py" ;;
     *)      echo "unknown format: $FORMAT" >&2; usage ;;
 esac
 
@@ -76,6 +79,13 @@ run_python() {
         exit 1
     fi
 }
+
+if [[ "$FORMAT" == "--q88" && "$MODEL" != *.tflite ]]; then
+    echo "==> converting to float TFLite"
+    run_python "$TOOLS/to_float_tflite.py" "$MODEL" -o "$OUTDIR/${NAME}_float.tflite"
+    MODEL="$OUTDIR/${NAME}_float.tflite"
+    echo
+fi
 
 echo "==> extracting weights"
 run_python "$TOOLS/$EXTRACT" "$MODEL" -o "$OUTDIR/${NAME}_weights" --prefix "$NAME"

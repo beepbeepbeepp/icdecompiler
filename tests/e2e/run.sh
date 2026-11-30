@@ -12,9 +12,9 @@
 #
 #   tiny.mlir -> C for the CPU and C for the accelerator -> run -> four logits
 #
-# The importer half, from the SavedModel to those three files, needs
-# TensorFlow. It runs when python3 has it, and is reported as skipped when it
-# does not.
+# The importer half, from the float .tflite to those three files, needs numpy
+# and the tflite package. It runs when python3 has them, and is reported as
+# skipped when it does not.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,15 +63,15 @@ check_path acc ""    "on accelerator : 3552 (100%) in 5 calls"  "on the accelera
 if [[ -x "$ROOT/model-tools/.venv/bin/python3" ]]; then
   PATH="$ROOT/model-tools/.venv/bin:$PATH"
 fi
-if ! python3 -c "import numpy, tensorflow" > /dev/null 2>&1; then
-  echo "SKIP: importer not checked, python3 has no TensorFlow (see Setup in model-tools/README.md)"
+if ! python3 -c "import numpy, tflite" > /dev/null 2>&1; then
+  echo "SKIP: importer not checked, python3 has no numpy and tflite (see Setup in model-tools/README.md)"
   exit 0
 fi
 
 # Run from model-tools with a relative path: the path of the model is written
 # into the first line of the weight files.
 if ! ( cd "$ROOT/model-tools" &&
-       ./build_model.sh --q88 examples/tiny-cnn/savedmodel_tiny tiny -o "$TMP/regen" ) \
+       ./build_model.sh --q88 examples/tiny-cnn/tiny_cnn_float.tflite tiny -o "$TMP/regen" ) \
      > "$TMP/regen.log" 2>&1; then
   echo "FAIL: build_model.sh does not get through tiny-cnn" >&2
   tail -20 "$TMP/regen.log" >&2
@@ -79,9 +79,9 @@ if ! ( cd "$ROOT/model-tools" &&
 fi
 for f in tiny.mlir tiny_weights.c tiny_weights.h; do
   if ! cmp -s "$TMP/regen/$f" "$HERE/$f"; then
-    echo "FAIL: the importer no longer produces tests/e2e/$f from the SavedModel" >&2
+    echo "FAIL: the importer no longer produces tests/e2e/$f from the float .tflite" >&2
     diff "$HERE/$f" "$TMP/regen/$f" | head -6 >&2 || true
     exit 1
   fi
 done
-echo "OK: the importer produces tiny.mlir and the weights from the SavedModel"
+echo "OK: the importer produces tiny.mlir and the weights from the float .tflite"

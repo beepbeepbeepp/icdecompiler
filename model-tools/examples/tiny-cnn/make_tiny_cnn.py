@@ -11,7 +11,8 @@ the two on hardware comes down to size.
 
 Writes:
   tiny_cnn.keras          the Keras model
-  savedmodel_tiny/        float SavedModel, for the Q8.8 path
+  savedmodel_tiny/        float SavedModel
+  tiny_cnn_float.tflite   float TFLite, for the Q8.8 path
   tiny_cnn_int8.tflite    INT8 TFLite, for the CPU path
   make_tiny_cnn.log       what TensorFlow printed along the way
 
@@ -69,6 +70,10 @@ model.summary(print_fn=lambda line: print(line, file=say))
 model.save("tiny_cnn.keras")
 model.export("savedmodel_tiny")
 
+# The same conversion tools/to_float_tflite.py does: nothing is quantized.
+float_tfl = tf.lite.TFLiteConverter.from_saved_model("savedmodel_tiny")
+open("tiny_cnn_float.tflite", "wb").write(float_tfl.convert())
+
 rng = np.random.default_rng(0)
 
 def representative():
@@ -83,4 +88,5 @@ conv_tfl.inference_input_type = tf.int8
 conv_tfl.inference_output_type = tf.int8
 open("tiny_cnn_int8.tflite", "wb").write(conv_tfl.convert())
 
-print("wrote tiny_cnn.keras, savedmodel_tiny/, tiny_cnn_int8.tflite", file=say)
+print("wrote tiny_cnn.keras, savedmodel_tiny/, tiny_cnn_float.tflite, "
+      "tiny_cnn_int8.tflite", file=say)

@@ -28,7 +28,7 @@ toolchain.
 For the accelerator, start from the float model and quantize to Q8.8:
 
 ```sh
-./model-tools/build_model.sh --q88 savedmodel net -o out/ --array
+./model-tools/build_model.sh --q88 model_float.tflite net -o out/ --array
 ```
 
 Every compilation prints a summary:
@@ -65,7 +65,7 @@ icdec-translate/      MLIR to C
 
 | | INT8 | Q8.8 |
 |---|---|---|
-| Starts from | quantized `.tflite` | float SavedModel |
+| Starts from | quantized `.tflite` | float `.tflite` |
 | Weights | 1 byte per value | 2 bytes per value |
 | Accelerator | not yet, runs on CPU | yes |
 
@@ -100,7 +100,7 @@ including one case that compiles the CPU and accelerator paths into the same
 program and checks they agree. `compile` checks the output builds against the
 driver header. `ops` reports which TOSA operators reach C and which of them go
 to the accelerator. `e2e` takes one small model, tiny-cnn, through the whole
-flow and checks its output on both paths; the step from the SavedModel to TOSA
+flow and checks its output on both paths; the step from the `.tflite` to TOSA
 needs the Python environment of `model-tools` and is skipped without it. The
 run ends with a check that every file in `tests/inputs` is used by a test.
 
