@@ -24,6 +24,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOLS="$HERE/tools"
 COMPILER="${ICDECOMPILER:-$HERE/../icdecompiler}"
 
+# Use the environment that setup.sh makes, unless another one is active.
+if [[ -z "${VIRTUAL_ENV:-}" && -x "$HERE/.venv/bin/python3" ]]; then
+    PATH="$HERE/.venv/bin:$PATH"
+fi
+
 usage() {
     cat <<'EOF'
 usage: build_model.sh --int8|--q88 [options] <model> <name>
@@ -104,6 +109,12 @@ esac
 
 [[ -e "$MODEL" ]] || die "no such model: $MODEL"
 [[ -x "$COMPILER" ]] || { echo "compiler not found: $COMPILER" >&2; exit 1; }
+
+if ! python3 -c "import numpy, tflite" 2> /dev/null; then
+    echo "build_model.sh: python3 has no numpy and tflite packages;" \
+         "run setup.sh first, it is next to the model-tools directory" >&2
+    exit 1
+fi
 
 mkdir -p "$OUTDIR"
 

@@ -14,6 +14,10 @@ trap 'rm -rf "$TMP"' EXIT
 source "$ROOT/tests/strict-cflags.sh"
 source "$ROOT/tests/compiler.sh"
 
+# The host stand-in for the accelerator driver. It lives with model-tools,
+# since users need it too, to check an accelerator build on a PC.
+HOST="$ROOT/model-tools/testbench/host"
+
 run_case() {
   local mlir="$1"
   local driver="$2"
@@ -29,7 +33,7 @@ run_case() {
     cat "$TMP/body.c"
   } > "$TMP/gen.c"
 
-  gcc $STRICT_CFLAGS "$TMP/gen.c" "$HERE/$driver" -I"$HERE" ${CASE_CFLAGS:-} -o "$TMP/test_$name" -lm
+  gcc $STRICT_CFLAGS "$TMP/gen.c" "$HERE/$driver" -I"$HOST" ${CASE_CFLAGS:-} -o "$TMP/test_$name" -lm
   "$TMP/test_$name"
 }
 
@@ -59,7 +63,7 @@ sed 's/conv_accel/conv_cpu/' "$TMP/conv_cpu.c" > "$TMP/cc1.c"
   sed 's/conv_accel/conv_acc/' "$TMP/conv_acc.c"
 } > "$TMP/cc2.c"
 
-gcc $STRICT_CFLAGS -O2 -I"$HERE" "$TMP/cc1.c" "$TMP/cc2.c" "$HERE/main_conv_accel.c" \
+gcc $STRICT_CFLAGS -O2 -I"$HOST" "$TMP/cc1.c" "$TMP/cc2.c" "$HERE/main_conv_accel.c" \
     -o "$TMP/test_conv_accel"
 "$TMP/test_conv_accel"
 

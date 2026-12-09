@@ -36,6 +36,7 @@ done
 
 cp "$HERE/icdecompiler" "$DIST/"
 cp "$HERE/VERSION" "$DIST/"
+cp "$HERE/setup.sh" "$DIST/"
 cp "$HERE/systolic_drv.h" "$DIST/"
 
 # Tracked files only: no venv, no caches, no lab models that are gitignored.
@@ -50,6 +51,7 @@ Compiler and model tools, ready to use without building LLVM.
 ## Contents
 
     icdecompiler            compiler driver
+    setup.sh                sets up the Python environment of model-tools
     icdec-opt               MLIR pass pipeline
     icdec-translate         MLIR to C
     model-tools/            weight extraction, importers, verification
@@ -58,14 +60,13 @@ Compiler and model tools, ready to use without building LLVM.
 
 ## Setup
 
-    python3 -m venv model-tools/.venv
-    source model-tools/.venv/bin/activate
-    pip install -r model-tools/requirements.txt
+    ./setup.sh
 
-That covers models that come as a .tflite. A SavedModel or a .keras file is
-converted first, which needs TensorFlow:
+That creates model-tools/.venv with what a model that comes as a .tflite
+needs. A SavedModel or a .keras file is converted first, which needs
+TensorFlow:
 
-    pip install -r model-tools/requirements-convert.txt
+    ./setup.sh --convert
 
 ## Use
 

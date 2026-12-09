@@ -14,9 +14,7 @@ Using a binary release, no LLVM build needed:
 
 ```sh
 tar xzf icdecompiler-bin-*.tar.gz && cd icdecompiler
-python3 -m venv model-tools/.venv
-source model-tools/.venv/bin/activate
-pip install -r model-tools/requirements.txt
+./setup.sh
 
 ./model-tools/build_model.sh --int8 model.tflite net -o out/
 ```

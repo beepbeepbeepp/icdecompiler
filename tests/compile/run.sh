@@ -345,3 +345,22 @@ if ! "$BUILD" --help 2> /dev/null | grep -q '^usage: build_model.sh'; then
   exit 1
 fi
 echo "OK: build_model.sh refuses a model name that is not a name in C"
+
+# Without its Python packages build_model.sh has to say how to get them. A
+# numpy that cannot be imported stands in for one that is not installed.
+mkdir -p "$TMP/nopkg/numpy"
+echo 'raise ImportError("not installed")' > "$TMP/nopkg/numpy/__init__.py"
+status=0
+PYTHONPATH="$TMP/nopkg" "$BUILD" --q88 \
+    "$ROOT/model-tools/examples/tiny-cnn/tiny_cnn_float.tflite" tiny \
+    -o "$TMP/nopkg/out" > /dev/null 2> "$TMP/nopkg.err" || status=$?
+if [[ $status -eq 0 ]] || ! grep -q "run setup.sh first" "$TMP/nopkg.err"; then
+  echo "FAIL: build_model.sh does not point at setup.sh when numpy is missing" >&2
+  cat "$TMP/nopkg.err" >&2
+  exit 1
+fi
+if ! "$ROOT/setup.sh" --help 2> /dev/null | grep -q '^usage: setup.sh'; then
+  echo "FAIL: setup.sh --help does not print the usage and exit with 0" >&2
+  exit 1
+fi
+echo "OK: build_model.sh points at setup.sh when its Python packages are missing"

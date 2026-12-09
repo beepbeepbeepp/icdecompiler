@@ -7,20 +7,22 @@ handles weights and quantization.
 ## Setup
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+../setup.sh
 ```
 
-That is all both paths need when the model comes as a `.tflite`, about 150 MB.
-Starting from a SavedModel or a `.keras` file, or rebuilding the example
-models, needs TensorFlow as well, about 2 GB more:
+That creates `.venv` here with what both paths need when the model comes as a
+`.tflite`, about 150 MB. `build_model.sh` finds it by itself, so nothing has
+to be activated. Starting from a SavedModel or a `.keras` file, or rebuilding
+the example models, needs TensorFlow as well, about 2 GB more:
 
 ```bash
-pip install -r requirements-convert.txt
+../setup.sh --convert
 ```
 
-The versions in both files are the ones the tests run with, on Python 3.12.
+The packages and their versions are listed in `requirements.txt` and
+`requirements-convert.txt`. They are the ones the tests run with, on Python
+3.12. The scripts under `tools/` can be run on their own with
+`.venv/bin/python3`.
 
 ICDeCompiler must already be built. If it is not at `../icdecompiler`, set
 `ICDECOMPILER` to the path of its executable.
@@ -100,13 +102,22 @@ output. `testbench/` has one for the HAR model.
 
 ```bash
 # INT8, against the TFLite interpreter
-gcc -O2 -Iout testbench/test_host.c out/har.c out/har_weights.c -o har_test
-python3 tools/verify_c.py model_int8.tflite ./har_test \
+gcc -O2 -Iout testbench/test_host_int8.c out/har.c out/har_weights.c -o har_test
+.venv/bin/python3 tools/verify_c.py model_int8.tflite ./har_test \
     --input-shape 512 3 --output-tensor 35
 
 # Q8.8, against the float model
 gcc -O2 -Iout testbench/test_host_q88.c out/har.c out/har_weights.c -o har_q88_test
-python3 tools/verify_q88.py model_float.tflite ./har_q88_test
+.venv/bin/python3 tools/verify_q88.py model_float.tflite ./har_q88_test
+```
+
+Code built with `--array` can be checked the same way. It includes
+`systolic_drv.h` and calls the accelerator, and neither exists on a PC, so
+`testbench/host/` has a stand-in for the driver that does the same multiply in
+plain C. Put it on the include path:
+
+```bash
+gcc -O2 -Iout -Itestbench/host testbench/test_host_q88.c out/har.c out/har_weights.c -o har_q88_test
 ```
 
 Both run the model itself in the TFLite interpreter and feed the C program the
@@ -127,6 +138,7 @@ model-tools/
 ├── requirements-convert.txt   plus TensorFlow, for a SavedModel or .keras
 ├── tools/                     scripts build_model.sh calls
 ├── testbench/                 host wrappers for verification
+│   └── host/                  stand-in for the accelerator driver, for a PC
 └── examples/har/              example model
 ```
 

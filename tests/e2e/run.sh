@@ -48,9 +48,9 @@ check_path() {
     exit 1
   fi
 
-  # The accelerator path includes systolic_drv.h; tests/numeric has the host
-  # stand-in for it, which does the same multiply in plain C.
-  gcc $STRICT_CFLAGS -O2 -I"$HERE" -I"$ROOT/tests/numeric" \
+  # The accelerator path includes systolic_drv.h; model-tools/testbench/host
+  # has the host stand-in for it, which does the same multiply in plain C.
+  gcc $STRICT_CFLAGS -O2 -I"$HERE" -I"$ROOT/model-tools/testbench/host" \
       "$TMP/tiny_$id.c" "$HERE/tiny_weights.c" "$HERE/main_tiny.c" \
       -o "$TMP/tiny_$id"
   "$TMP/tiny_$id"
@@ -97,7 +97,7 @@ if ! python3 -c "import numpy, tflite, ai_edge_litert" > /dev/null 2>&1; then
   echo "SKIP: float model not compared, python3 has no ai-edge-litert (see Setup in model-tools/README.md)"
 else
   for id in cpu acc; do
-    gcc -O2 -DQ88 -I"$HERE" -I"$ROOT/tests/numeric" \
+    gcc -O2 -DQ88 -I"$HERE" -I"$ROOT/model-tools/testbench/host" \
         "$ROOT/model-tools/testbench/test_host_tiny.c" \
         "$TMP/tiny_$id.c" "$HERE/tiny_weights.c" -o "$TMP/host_$id"
     if ! python3 "$ROOT/model-tools/tools/verify_q88.py" \
@@ -193,7 +193,7 @@ else
     tail -20 "$TMP/gap1.log" >&2
     exit 1
   fi
-  gcc $STRICT_CFLAGS -S -I"$ROOT/tests/numeric" "$TMP/gap1/gap1.c" -o /dev/null
+  gcc $STRICT_CFLAGS -S -I"$ROOT/model-tools/testbench/host" "$TMP/gap1/gap1.c" -o /dev/null
   echo "OK: a global average over a length of one builds"
 
   ( cd "$ROOT/model-tools" &&
