@@ -188,10 +188,14 @@ def _gap(b, st, cfg):
     b.emit(f"{n_sum} = tosa.reduce_sum {n_wide} {{axis = 1 : i32}}"
            f" : ({mlir_type([1, L, C], 'i32')}) -> {mlir_type([1, 1, C], 'i32')}")
 
-    # dividing by L is a rescale whose multiplier is 2^31 / L
-    mult = int(round((1 << 31) / L))
+    # Dividing by L is a rescale whose multiplier is 2^31 / L. For a length of
+    # one that is 2^31, one more than an int32 holds, so the same factor is
+    # written as 2^30 with a shift of 30.
+    mult, shift = int(round((1 << 31) / L)), 31
+    if L == 1:
+        mult, shift = 1 << 30, 30
     n_mul = b.const([mult], [1], "i32")
-    n_shf = b.const([31], [1], "i8")
+    n_shf = b.const([shift], [1], "i8")
     n_izp = b.const([0], [1], "i32")
     n_ozp = b.const([0], [1], "i16")
     n = b.fresh("r")

@@ -45,6 +45,18 @@ def mlir_type(shape, dtype):
 DTYPE = {0: "f32", 2: "i32", 9: "i8"}
 
 
+class Unsupported(Exception):
+    """The model has something this importer does not take."""
+
+
+def _enum_names(enum):
+    return {getattr(enum, n): n for n in dir(enum) if not n.startswith("_")}
+
+
+ACTIVATIONS = _enum_names(tflite.ActivationFunctionType)
+TENSOR_TYPES = _enum_names(tflite.TensorType)
+
+
 # ---------------------------------------------------------------- model
 
 class TFLiteModel:
@@ -236,10 +248,20 @@ def _max_pool(b, op):
     kh, kw = opts.FilterHeight(), opts.FilterWidth()
     sh, sw = opts.StrideH(), opts.StrideW()
 
+    # With "same" padding and a size that the stride does not divide, TFLite
+    # pads at the end. A padded position never wins a maximum, so only the
+    # shape is affected, but without it the shapes do not add up.
+    if opts.Padding() == tflite.Padding.SAME:
+        in_shape = b.model.shape(op.inputs[0])
+        pt, pb = _same_padding(in_shape[1], kh, sh)
+        pl, pr = _same_padding(in_shape[2], kw, sw)
+    else:
+        pt = pb = pl = pr = 0
+
     n = b.fresh("v")
     b.emit(f"{n} = tosa.max_pool2d {src} {{"
            f" kernel = array<i64: {kh}, {kw}>,"
-           f" pad = array<i64: 0, 0, 0, 0>,"
+           f" pad = array<i64: {pt}, {pb}, {pl}, {pr}>,"
            f" stride = array<i64: {sh}, {sw}> }}"
            f" : ({src_ty}) -> {out_ty}")
     b.bind(dst, n)
@@ -300,15 +322,7 @@ def _conv2d(b, op):
     n_out = b.rescale(n_acc, x_idx, dst, weight_idx=w_idx)
 
     # fused relu clamps at the output zero point
-    if opts.FusedActivationFunction() == 1:      # RELU
-        _, out_zps = m.quant(dst)
-        zp = int(out_zps[0])
-        n_clamp = b.fresh("v")
-        out_ty = mlir_type(out_shape, "i8")
-        b.emit(f"{n_clamp} = tosa.clamp {n_out} {{"
-               f" min_val = {zp} : i8, max_val = 127 : i8 }}"
-               f" : ({out_ty}) -> {out_ty}")
-        n_out = n_clamp
+    n_out = _fused_relu(b, opts.FusedActivationFunction(), n_out, dst)
 
     b.bind(dst, n_out)
 
@@ -380,14 +394,7 @@ def _fully_connected(b, op):
 
     n_out_v = b.rescale(n_flat, x_idx, dst, weight_idx=w_idx)
 
-    if opts.FusedActivationFunction() == 1:      # RELU
-        _, out_zps = m.quant(dst)
-        zp = int(out_zps[0])
-        ty = mlir_type(out_shape, "i8")
-        n_clamp = b.fresh("v")
-        b.emit(f"{n_clamp} = tosa.clamp {n_out_v} {{"
-               f" min_val = {zp} : i8, max_val = 127 : i8 }} : ({ty}) -> {ty}")
-        n_out_v = n_clamp
+    n_out_v = _fused_relu(b, opts.FusedActivationFunction(), n_out_v, dst)
 
     b.bind(dst, n_out_v)
 
@@ -468,11 +475,16 @@ def _mean(b, op):
     b.bind(dst, n)
 
 def _fused_relu(b, act, src, dst_idx):
-    """Apply a fused activation, clamping at the output zero point."""
-    if act == 0:                                   # NONE
+    """Apply a fused activation, clamping at the output zero point.
+
+    Only ReLU is taken. Any other one is refused: leaving it out would give a
+    model that compiles and computes something else.
+    """
+    if act == tflite.ActivationFunctionType.NONE:
         return src
-    if act != 1:                                   # only RELU for now
-        raise NotImplementedError(f"fused activation {act} not supported")
+    if act != tflite.ActivationFunctionType.RELU:
+        raise Unsupported("a layer has the fused activation "
+                          f"{ACTIVATIONS.get(act, act)}; only ReLU is taken")
     _, out_zps = b.model.quant(dst_idx)
     zp = int(out_zps[0])
     ty = mlir_type(b.model.shape(dst_idx), "i8")
@@ -547,7 +559,8 @@ def _add(b, op):
     m = b.model
     shape = list(m.shape(dst))
     if list(m.shape(a_idx)) != shape or list(m.shape(c_idx)) != shape:
-        raise NotImplementedError("ADD with broadcasting is not supported yet")
+        raise Unsupported("an ADD has inputs of different shapes; "
+                          "broadcasting is not taken")
 
     def q(idx):
         s, z = m.quant(idx)
@@ -598,6 +611,13 @@ def main():
 
     m = TFLiteModel(args.model)
 
+    first = m.sg.Tensors(m.sg.Inputs(0)).Type()
+    if first != tflite.TensorType.INT8:
+        print("error: the model is not quantized to INT8, its input is "
+              f"{TENSOR_TYPES.get(first, first)}; --int8 takes a fully "
+              "quantized model, and a float model goes through --q88")
+        return 1
+
     unsupported = sorted({op.kind for op in m.operators() if op.kind not in HANDLERS})
     if unsupported:
         print("unsupported operators:", ", ".join(unsupported))
@@ -610,8 +630,12 @@ def main():
     in_idx = m.sg.Inputs(0)
     b.name_of(in_idx)
 
-    for op in m.operators():
-        HANDLERS[op.kind](b, op)
+    try:
+        for op in m.operators():
+            HANDLERS[op.kind](b, op)
+    except Unsupported as why:
+        print(f"error: {why}")
+        return 1
 
     # the graph output is written into a destination buffer
     out_idx = m.sg.Outputs(0)

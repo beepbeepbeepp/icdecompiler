@@ -108,7 +108,7 @@ esac
 mkdir -p "$OUTDIR"
 
 # TensorFlow prints start-up notices about GPUs and CPU features on stderr.
-# The tools themselves only write to stdout, so stderr is kept in a log and
+# Only the conversion step loads it. Its stderr is kept in a log and
 # shown only when a step fails, or always with -v.
 LOG="$OUTDIR/${NAME}.log"
 : > "$LOG"
@@ -128,12 +128,14 @@ if [[ "$FORMAT" == "--q88" && "$MODEL" != *.tflite ]]; then
     echo
 fi
 
+# The other tools are quiet on stderr unless they have a warning to give, such
+# as weights that do not fit Q8.8, and that has to be seen.
 echo "==> extracting weights"
-run_python "$TOOLS/$EXTRACT" "$MODEL" -o "$OUTDIR/${NAME}_weights" --prefix "$NAME"
+python3 "$TOOLS/$EXTRACT" "$MODEL" -o "$OUTDIR/${NAME}_weights" --prefix "$NAME"
 
 echo
 echo "==> importing model structure to TOSA"
-run_python "$TOOLS/$IMPORT" "$MODEL" -o "$OUTDIR/${NAME}.mlir" --name "$NAME"
+python3 "$TOOLS/$IMPORT" "$MODEL" -o "$OUTDIR/${NAME}.mlir" --name "$NAME"
 
 echo
 echo "==> compiling to C"

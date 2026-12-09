@@ -111,30 +111,98 @@ else
   echo "OK: tiny-cnn stays within 0.02 of its float model on both paths"
 fi
 
-# The INT8 path, on a model made to catch one mistake. Its global average
-# pooling reads a tensor with as many time steps as channels, [1, 8, 8], so
-# the shapes do not say which axis is averaged: the importer has to read that
-# from the model. INT8 code follows the TFLite interpreter to within one step,
-# since the two round the average slightly differently.
+# The INT8 path, on models made to catch one mistake each. INT8 code follows
+# the TFLite interpreter to within one step, since the two round an average
+# slightly differently.
+#
+#   mean_square  the global average pooling reads a tensor with as many time
+#                steps as channels, [1, 8, 8], so the shapes do not say which
+#                axis is averaged: the importer has to read that from the model
+#   pool_same    a max pooling with "same" padding over an odd length, and
+#                layers without a bias
+#
+# Arguments: model file without _int8.tflite, name of the generated function,
+# input length, host wrapper in model-tools/testbench.
+check_int8_model() {
+  local model="$1" name="$2" length="$3" host="$4"
+  local file="examples/test-models/${model}_int8.tflite"
+
+  if ! ( cd "$ROOT/model-tools" &&
+         ./build_model.sh --int8 "$file" "$name" -o "$TMP/$name" ) \
+       > "$TMP/$name.log" 2>&1; then
+    echo "FAIL: build_model.sh does not get through $model" >&2
+    tail -20 "$TMP/$name.log" >&2
+    exit 1
+  fi
+  gcc $STRICT_CFLAGS -O2 -I"$TMP/$name" "$ROOT/model-tools/testbench/$host" \
+      "$TMP/$name/$name.c" "$TMP/$name/${name}_weights.c" -o "$TMP/host_$name"
+  if ! python3 "$ROOT/model-tools/tools/verify_c.py" "$ROOT/model-tools/$file" \
+       "$TMP/host_$name" --input-shape "$length" 3 --max-diff 1 \
+       > "$TMP/verify_$name.log" 2>&1; then
+    echo "FAIL: $model is further than 1 from the TFLite interpreter" >&2
+    tail -4 "$TMP/verify_$name.log" >&2
+    exit 1
+  fi
+  echo "OK: INT8 $model stays within 1 of the TFLite interpreter"
+}
+
 if ! python3 -c "import numpy, tflite, ai_edge_litert" > /dev/null 2>&1; then
   echo "SKIP: INT8 importer not checked, python3 has no ai-edge-litert (see Setup in model-tools/README.md)"
 else
+  check_int8_model mean_square mean_sq   16 test_host_mean.c
+  check_int8_model pool_same   pool_same 15 test_host_pool.c
+fi
+
+# What the importers do not take has to be refused with the reason, and what
+# they take only just has to work. Each of these used to end differently: a
+# ReLU6 was dropped without a word, a float model given to --int8 ended in a
+# Python traceback, a model without layers was "built", an average over a
+# length of one needed a multiplier that does not fit 32 bits, and weights
+# that do not fit Q8.8 were clamped with a note that scrolled past.
+#
+# Arguments: number format, model file, text the message must contain.
+check_refused() {
+  local format="$1" file="$2" message="$3" status=0
+  ( cd "$ROOT/model-tools" &&
+    ./build_model.sh "$format" "$file" refused -o "$TMP/refused" ) \
+    > "$TMP/refused.log" 2>&1 || status=$?
+  if [[ $status -eq 0 ]] || ! grep -q "$message" "$TMP/refused.log"; then
+    echo "FAIL: $file should be refused with '$message'" >&2
+    tail -5 "$TMP/refused.log" >&2
+    exit 1
+  fi
+}
+
+if ! python3 -c "import numpy, tflite" > /dev/null 2>&1; then
+  echo "SKIP: importer limits not checked, python3 has no numpy and tflite (see Setup in model-tools/README.md)"
+else
+  check_refused --int8 examples/test-models/relu6_int8.tflite \
+                "fused activation RELU6; only ReLU is taken"
+  check_refused --int8 examples/tiny-cnn/tiny_cnn_float.tflite \
+                "is not quantized to INT8"
+  check_refused --q88  examples/tiny-cnn/tiny_cnn_int8.tflite \
+                "the model is quantized"
+  check_refused --q88  examples/test-models/no_layers_float.tflite \
+                "no convolution and no dense layer"
+  echo "OK: models the importers do not take are refused with the reason"
+
   if ! ( cd "$ROOT/model-tools" &&
-         ./build_model.sh --int8 examples/test-models/mean_square_int8.tflite mean_sq -o "$TMP/int8" ) \
-       > "$TMP/int8.log" 2>&1; then
-    echo "FAIL: build_model.sh does not get through the INT8 test model" >&2
-    tail -20 "$TMP/int8.log" >&2
+         ./build_model.sh --q88 examples/test-models/gap_one_float.tflite gap1 \
+             -o "$TMP/gap1" --array ) > "$TMP/gap1.log" 2>&1; then
+    echo "FAIL: a model with a global average over a length of one does not build" >&2
+    tail -20 "$TMP/gap1.log" >&2
     exit 1
   fi
-  gcc $STRICT_CFLAGS -O2 -I"$TMP/int8" \
-      "$ROOT/model-tools/testbench/test_host_mean.c" \
-      "$TMP/int8/mean_sq.c" "$TMP/int8/mean_sq_weights.c" -o "$TMP/host_int8"
-  if ! python3 "$ROOT/model-tools/tools/verify_c.py" \
-       "$ROOT/model-tools/examples/test-models/mean_square_int8.tflite" \
-       "$TMP/host_int8" --input-shape 16 3 --max-diff 1 > "$TMP/verify_int8.log" 2>&1; then
-    echo "FAIL: the INT8 test model is further than 1 from the TFLite interpreter" >&2
-    tail -4 "$TMP/verify_int8.log" >&2
+  gcc $STRICT_CFLAGS -S -I"$ROOT/tests/numeric" "$TMP/gap1/gap1.c" -o /dev/null
+  echo "OK: a global average over a length of one builds"
+
+  ( cd "$ROOT/model-tools" &&
+    ./build_model.sh --q88 examples/test-models/saturating_float.tflite sat \
+        -o "$TMP/sat" ) > /dev/null 2> "$TMP/sat.err"
+  if ! grep -q "warning: fc1: 1 weights and 0 biases are outside the Q8.8 range" "$TMP/sat.err"; then
+    echo "FAIL: a weight outside the Q8.8 range is not reported on stderr" >&2
+    cat "$TMP/sat.err" >&2
     exit 1
   fi
-  echo "OK: an INT8 model stays within 1 of the TFLite interpreter"
+  echo "OK: a weight outside the Q8.8 range is reported on stderr, by layer"
 fi

@@ -88,6 +88,15 @@ def main():
     prefix = args.prefix or args.out.replace("-", "_")
     m = Model(args.model)
 
+    first = m.sg.Tensors(m.sg.Inputs(0)).Type()
+    if first != tflite.TensorType.INT8:
+        types = {getattr(tflite.TensorType, n): n
+                 for n in dir(tflite.TensorType) if not n.startswith("_")}
+        print("error: the model is not quantized to INT8, its input is "
+              f"{types.get(first, first)}; --int8 takes a fully quantized "
+              "model, and a float model goes through --q88")
+        return 1
+
     src = [f"/* Generated from {args.model}. Do not edit by hand. */",
            "", f'#include "{os.path.basename(args.out)}.h"', ""]
     hdr = [f"/* Generated from {args.model}. Do not edit by hand. */",
@@ -153,4 +162,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

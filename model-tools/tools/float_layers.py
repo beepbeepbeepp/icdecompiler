@@ -145,4 +145,7 @@ def read_layers(path):
         else:
             raise Unsupported(f"operator {kind} is not taken by the Q8.8 path")
 
+    if not any(kind in ("conv1d", "dense") for kind, _ in layers):
+        raise Unsupported("the model has no convolution and no dense layer")
+
     return length, channels, layers

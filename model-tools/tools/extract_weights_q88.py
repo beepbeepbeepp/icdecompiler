@@ -14,8 +14,13 @@ BatchNorm does not appear here: the TFLite converter has already folded it
 into the preceding convolution.
 
 Weights and activations are Q8.8 (int16). Biases are Q16.16 (int32) so they can
-be added straight into the accumulator without a shift. Final logits stay int32
-because they exceed the Q8.8 range and are only used for argmax.
+be added straight into the accumulator without a shift. What the model returns
+is Q8.8 as well, so final values beyond its range, about -128 to 128, saturate
+there.
+
+A weight or a bias that does not fit is clamped, and each layer where that
+happens is reported on stderr: such a model no longer computes what the float
+model does.
 
 Usage:
     python3 extract_weights_q88.py model_float.tflite -o har_weights --prefix har
@@ -23,6 +28,7 @@ Usage:
 
 import argparse
 import os
+import sys
 
 import numpy as np
 from c_arrays import c_array, dims_of
@@ -93,6 +99,9 @@ def main():
                 f"extern const int32_t {prefix}_{name}_b{dims_of(bq.shape)};"]
 
         flag = f"  ({ow + ob} saturated)" if ow + ob else ""
+        if ow + ob:
+            print(f"warning: {name}: {ow} weights and {ob} biases are outside "
+                  "the Q8.8 range and were clamped", file=sys.stderr)
         print(f"{name:6} {kind:6} w{list(wq.shape)}  "
               f"float [{w_out.min():7.4f}, {w_out.max():7.4f}]  "
               f"q8.8 [{wq.min():6}, {wq.max():6}]{flag}")
@@ -103,7 +112,9 @@ def main():
 
     print(f"\nwrote {args.out}.c, {args.out}.h")
     if total_overflow:
-        print(f"WARNING: {total_overflow} values saturated at the Q8.8 range")
+        print(f"warning: {total_overflow} values were clamped to the Q8.8 "
+              "range, so the result will differ from the float model",
+              file=sys.stderr)
     else:
         print("no saturation: every weight fits Q8.8")
     return 0
