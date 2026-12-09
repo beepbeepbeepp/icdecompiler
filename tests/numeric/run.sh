@@ -12,6 +12,7 @@ ROOT="$(dirname "$(dirname "$HERE")")"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 source "$ROOT/tests/strict-cflags.sh"
+source "$ROOT/tests/compiler.sh"
 
 run_case() {
   local mlir="$1"
@@ -19,7 +20,7 @@ run_case() {
   local name="$3"
   local mode="${4:-}"
 
-  "$ROOT/icdecompiler" "$mlir" $mode -o "$TMP/body.c" > /dev/null 2>&1
+  icdec "$TMP/compile.err" "$mlir" $mode -o "$TMP/body.c"
 
   {
     echo '#include <stdint.h>'
@@ -49,8 +50,8 @@ run_case "$ROOT/tests/inputs/copy_reads_dest.mlir" main_reverse.c reverse --cpu
 
 # The accelerator path must produce the same numbers as the CPU path, so both
 # are compiled into one program and compared element by element.
-"$ROOT/icdecompiler" "$ROOT/tests/inputs/conv_accel.mlir" --cpu -o "$TMP/conv_cpu.c" > /dev/null 2>&1
-"$ROOT/icdecompiler" "$ROOT/tests/inputs/conv_accel.mlir"        -o "$TMP/conv_acc.c" > /dev/null 2>&1
+icdec "$TMP/compile.err" "$ROOT/tests/inputs/conv_accel.mlir" --cpu -o "$TMP/conv_cpu.c"
+icdec "$TMP/compile.err" "$ROOT/tests/inputs/conv_accel.mlir"        -o "$TMP/conv_acc.c"
 
 sed 's/conv_accel/conv_cpu/' "$TMP/conv_cpu.c" > "$TMP/cc1.c"
 {

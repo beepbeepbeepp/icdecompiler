@@ -12,10 +12,11 @@ ROOT="$(dirname "$(dirname "$HERE")")"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 source "$ROOT/tests/strict-cflags.sh"
+source "$ROOT/tests/compiler.sh"
 
 INPUT="${1:-$ROOT/tests/inputs/int_matmul.mlir}"
 
-"$ROOT/icdecompiler" "$INPUT" -o "$TMP/body.c" > /dev/null 2>&1
+icdec "$TMP/compile.err" "$INPUT" -o "$TMP/body.c"
 
 {
   echo '#include <stdint.h>'
@@ -39,8 +40,7 @@ echo "OK: generated C calls systolic_multiply_large_hwpe"
 # the warning must contain.
 check_stays_on_cpu() {
   local name="$1" want_calls="$2" warning="$3" calls
-  "$ROOT/icdecompiler" "$ROOT/tests/inputs/$name.mlir" -o "$TMP/$name.c" \
-    > /dev/null 2> "$TMP/$name.err"
+  icdec "$TMP/$name.err" "$ROOT/tests/inputs/$name.mlir" -o "$TMP/$name.c"
   calls=$(grep -c systolic_multiply_large "$TMP/$name.c" || true)
   if [[ "$calls" != "$want_calls" ]]; then
     echo "FAIL: $name: $calls accelerator calls, expected $want_calls" >&2
@@ -118,8 +118,7 @@ check_stays_on_cpu matmul_subview_rows 0 "operand that is a slice of a larger bu
 # Arguments: input name, accelerator calls expected.
 check_offloaded_quietly() {
   local name="$1" want_calls="$2" calls
-  "$ROOT/icdecompiler" "$ROOT/tests/inputs/$name.mlir" -o "$TMP/$name.c" \
-    > /dev/null 2> "$TMP/$name.err"
+  icdec "$TMP/$name.err" "$ROOT/tests/inputs/$name.mlir" -o "$TMP/$name.c"
   calls=$(grep -c 'systolic_multiply_large_hwpe(' "$TMP/$name.c" || true)
   if [[ "$calls" != "$want_calls" ]]; then
     echo "FAIL: $name: $calls accelerator calls, expected $want_calls" >&2
@@ -208,8 +207,7 @@ echo "OK: returns_tensor passes its result through an output parameter"
 # refuse a call to an undeclared function. Arguments: input name, mode.
 check_declares_calls() {
   local name="$1" mode="${2:-}"
-  "$ROOT/icdecompiler" "$ROOT/tests/inputs/$name.mlir" $mode -o "$TMP/$name.c" \
-    > /dev/null 2>&1
+  icdec "$TMP/compile.err" "$ROOT/tests/inputs/$name.mlir" $mode -o "$TMP/$name.c"
   if ! gcc -fsyntax-only -Werror=implicit-function-declaration \
        "$TMP/$name.c" -I"$ROOT" -I"$HERE/stub-include" 2> "$TMP/$name.err"; then
     echo "FAIL: $name: generated C calls a function it does not declare" >&2
@@ -225,11 +223,9 @@ check_declares_calls copy_reads_dest --cpu
 # The same input must give the same C every time, byte for byte, or a rebuild
 # shows up as a change in the generated file. This input has buffers of two
 # element types, so two arenas, whose numbering used to vary between runs.
-"$ROOT/icdecompiler" "$ROOT/tests/inputs/conv_q88.mlir" -o "$TMP/same_0.c" \
-  > /dev/null 2>&1
+icdec "$TMP/compile.err" "$ROOT/tests/inputs/conv_q88.mlir" -o "$TMP/same_0.c"
 for run in 1 2 3 4 5 6 7 8 9; do
-  "$ROOT/icdecompiler" "$ROOT/tests/inputs/conv_q88.mlir" -o "$TMP/same_$run.c" \
-    > /dev/null 2>&1
+  icdec "$TMP/compile.err" "$ROOT/tests/inputs/conv_q88.mlir" -o "$TMP/same_$run.c"
   if ! cmp -s "$TMP/same_0.c" "$TMP/same_$run.c"; then
     echo "FAIL: conv_q88: two compilations of the same input differ" >&2
     diff "$TMP/same_0.c" "$TMP/same_$run.c" | head -4 >&2
@@ -242,8 +238,7 @@ echo "OK: conv_q88 compiles to the same C every time"
 # mode, a line the summary must contain (runs of spaces count as one).
 check_summary() {
   local name="$1" mode="$2" want="$3"
-  "$ROOT/icdecompiler" "$ROOT/tests/inputs/$name.mlir" $mode -o "$TMP/$name.c" \
-    > /dev/null 2> "$TMP/$name.err"
+  icdec "$TMP/$name.err" "$ROOT/tests/inputs/$name.mlir" $mode -o "$TMP/$name.c"
   if ! tr -s ' ' < "$TMP/$name.err" | grep -qF "$want"; then
     echo "FAIL: $name: the summary has no line '$want'" >&2
     sed -n '/ICDeCompiler summary/,$p' "$TMP/$name.err" >&2
