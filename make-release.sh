@@ -35,6 +35,7 @@ for tool in icdec-opt icdec-translate; do
 done
 
 cp "$HERE/icdecompiler" "$DIST/"
+cp "$HERE/VERSION" "$DIST/"
 cp "$HERE/systolic_drv.h" "$DIST/"
 
 # Tracked files only: no venv, no caches, no lab models that are gitignored.

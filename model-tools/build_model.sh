@@ -25,43 +25,84 @@ TOOLS="$HERE/tools"
 COMPILER="${ICDECOMPILER:-$HERE/../icdecompiler}"
 
 usage() {
-    cat >&2 <<'EOF'
-usage: build_model.sh --int8|--q88 <model> <name> [-o outdir] [--array] [-v]
+    cat <<'EOF'
+usage: build_model.sh --int8|--q88 [options] <model> <name>
 
-  --int8    quantized .tflite input, INT8 weights
-  --q88     float .tflite input, Q8.8 weights (a SavedModel directory or a
-            .keras file is converted first, which needs TensorFlow)
-  --array   offload matmul to the systolic array (default: CPU only)
-  -v        show TensorFlow's start-up messages as well
+  --int8      quantized .tflite input, INT8 weights
+  --q88       float .tflite input, Q8.8 weights (a SavedModel directory or a
+              .keras file is converted first, which needs TensorFlow)
+
+  <name>      name of the generated C function and prefix of its symbols
+
+  -o DIR      directory for the generated files (default: the current one)
+  --array     offload matmul to the systolic array (default: CPU only)
+  -v          show TensorFlow's start-up messages as well
+  --version   show the version
+  -h, --help  show this help
+
+Options may come in any order, before or after the model and the name.
 EOF
-    exit 1
 }
 
-[[ $# -lt 3 ]] && usage
+# A mistake on the command line: say what it is, point at --help, exit 2.
+die() {
+    echo "build_model.sh: $1" >&2
+    echo "try 'build_model.sh --help'" >&2
+    exit 2
+}
 
-FORMAT="$1"; shift
-MODEL="$1"; shift
-NAME="$1"; shift
+FORMAT=""
+MODEL=""
+NAME=""
 OUTDIR="."
 MODE="--cpu"
 VERBOSE=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        -o)      OUTDIR="$2"; shift 2 ;;
-        --array) MODE=""; shift ;;
-        -v)      VERBOSE=1; shift ;;
-        *)       echo "unknown option: $1" >&2; usage ;;
+        -h|--help)
+            usage; exit 0 ;;
+        --version)
+            exec "$COMPILER" --version ;;
+        --int8|--q88)
+            [[ -z "$FORMAT" ]] || die "both $FORMAT and $1 given; choose one"
+            FORMAT="$1"; shift ;;
+        -o)
+            # A value that starts with a dash is the next option.
+            [[ $# -ge 2 && "$2" != -* ]] || die "-o needs a directory"
+            OUTDIR="$2"; shift 2 ;;
+        --array)
+            MODE=""; shift ;;
+        -v)
+            VERBOSE=1; shift ;;
+        -*)
+            die "unknown option: $1" ;;
+        *)
+            if [[ -z "$MODEL" ]]; then
+                MODEL="$1"
+            elif [[ -z "$NAME" ]]; then
+                NAME="$1"
+            else
+                die "one model and one name are expected; '$1' is one too many"
+            fi
+            shift ;;
     esac
 done
 
 case "$FORMAT" in
     --int8) EXTRACT="extract_weights.py";     IMPORT="tflite_to_tosa.py" ;;
     --q88)  EXTRACT="extract_weights_q88.py"; IMPORT="tflite_to_tosa_q88.py" ;;
-    *)      echo "unknown format: $FORMAT" >&2; usage ;;
+    *)      die "choose a number format: --int8 or --q88" ;;
 esac
 
-[[ -e "$MODEL" ]] || { echo "no such model: $MODEL" >&2; exit 1; }
+[[ -n "$MODEL" ]] || die "no model given"
+[[ -n "$NAME" ]]  || die "no name given for the generated function"
+
+# The name becomes a C function and the prefix of every weight array.
+[[ "$NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+    || die "'$NAME' cannot be a name in C; use letters, digits and underscores, not starting with a digit"
+
+[[ -e "$MODEL" ]] || die "no such model: $MODEL"
 [[ -x "$COMPILER" ]] || { echo "compiler not found: $COMPILER" >&2; exit 1; }
 
 mkdir -p "$OUTDIR"

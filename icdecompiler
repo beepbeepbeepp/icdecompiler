@@ -20,40 +20,66 @@ TRANSLATE="$BIN/icdec-translate"
 
 usage() {
   cat <<'EOF'
-usage: icdecompiler <input.mlir> [-o output.c] [--cpu]
+usage: icdecompiler [options] <input.mlir>
 
 Lower a TOSA (or linalg) MLIR file to C.
 
-  -o FILE   write the C code to FILE instead of stdout
-  --cpu     keep everything on the CPU (default: matmul goes to the
-            systolic array through the driver in systolic_drv.h)
-  -h, --help  show this help
+  -o FILE      write the C code to FILE instead of stdout
+  --cpu        keep everything on the CPU (default: matmul goes to the
+               systolic array through the driver in systolic_drv.h)
+  --version    show the version
+  -h, --help   show this help
+
+Options may come before or after the input file.
 EOF
 }
 
-if [[ $# -lt 1 ]]; then
-  usage >&2
-  exit 1
-fi
-case "$1" in
-  -h|--help) usage; exit 0 ;;
-esac
+# A mistake on the command line: say what it is, point at --help, exit 2.
+die() {
+  echo "icdecompiler: $1" >&2
+  echo "try 'icdecompiler --help'" >&2
+  exit 2
+}
 
-INPUT="$1"; shift
+INPUT=""
 OUTPUT=""
 PASS="--icdec-compile"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -o)    OUTPUT="$2"; shift 2 ;;
-    --cpu) PASS="--icdec-compile-cpu"; shift ;;
-    *)     echo "unknown option: $1" >&2; exit 1 ;;
+    -h|--help)
+      usage; exit 0 ;;
+    --version)
+      echo "icdecompiler $(cat "$HERE/VERSION" 2>/dev/null || echo unknown)"; exit 0 ;;
+    -o)
+      # A value that starts with a dash is the next option, not a file name.
+      [[ $# -ge 2 && "$2" != -* ]] || die "-o needs a file name"
+      OUTPUT="$2"; shift 2 ;;
+    --cpu)
+      PASS="--icdec-compile-cpu"; shift ;;
+    -*)
+      die "unknown option: $1" ;;
+    *)
+      [[ -z "$INPUT" ]] || die "more than one input file: $INPUT and $1"
+      INPUT="$1"; shift ;;
   esac
 done
 
-if [[ -n "$OUTPUT" ]]; then
-  "$OPT" "$INPUT" "$PASS" | "$TRANSLATE" --mlir-to-cpp > "$OUTPUT"
-  echo "wrote $OUTPUT"
-else
+[[ -n "$INPUT" ]] || die "no input file"
+[[ -f "$INPUT" ]] || die "no such file: $INPUT"
+
+if [[ -z "$OUTPUT" ]]; then
   "$OPT" "$INPUT" "$PASS" | "$TRANSLATE" --mlir-to-cpp
+elif [[ -e "$OUTPUT" && ! -f "$OUTPUT" ]]; then
+  # a device such as /dev/null: nothing to protect, write straight to it
+  "$OPT" "$INPUT" "$PASS" | "$TRANSLATE" --mlir-to-cpp > "$OUTPUT"
+else
+  # Write next to the output and rename at the end. A compilation that fails
+  # then leaves the previous output as it was, instead of an empty file that
+  # the next build step would pick up.
+  PART="$OUTPUT.part.$$"
+  trap 'rm -f "$PART"' EXIT
+  "$OPT" "$INPUT" "$PASS" | "$TRANSLATE" --mlir-to-cpp > "$PART"
+  mv "$PART" "$OUTPUT"
+  echo "wrote $OUTPUT"
 fi

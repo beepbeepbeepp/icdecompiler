@@ -271,3 +271,82 @@ if grep -q 'warning:' "$TMP/elementwise_mul.err"; then
   exit 1
 fi
 echo "OK: elementwise_mul gets no warning"
+
+# The command line. A mistake is answered with a message that names it and
+# exit code 2, never by compiling something else.
+CLI="$ROOT/icdecompiler"
+IN="$ROOT/tests/inputs/int_matmul.mlir"
+
+if ! "$CLI" --help > "$TMP/help.txt" 2> /dev/null \
+   || ! grep -q '^usage: icdecompiler' "$TMP/help.txt"; then
+  echo "FAIL: --help does not print the usage and exit with 0" >&2
+  exit 1
+fi
+if ! "$CLI" --version 2> /dev/null | grep -qE '^icdecompiler [0-9]'; then
+  echo "FAIL: --version does not print a version" >&2
+  exit 1
+fi
+echo "OK: --help and --version answer and exit with 0"
+
+"$CLI" "$IN" --cpu -o "$TMP/after.c" > /dev/null 2>&1
+if ! "$CLI" --cpu -o "$TMP/before.c" "$IN" > /dev/null 2>&1 \
+   || ! cmp -s "$TMP/after.c" "$TMP/before.c"; then
+  echo "FAIL: options before the input file do not give the same output" >&2
+  exit 1
+fi
+echo "OK: options are accepted before and after the input file"
+
+# Arguments: text the message must contain, then the command line to try.
+check_usage_error() {
+  local message="$1" status=0
+  shift
+  "$CLI" "$@" > /dev/null 2> "$TMP/usage.err" || status=$?
+  if [[ $status -ne 2 ]] || ! grep -q -- "$message" "$TMP/usage.err"; then
+    echo "FAIL: 'icdecompiler $*' should say '$message' and exit with 2;" \
+         "it exited with $status" >&2
+    cat "$TMP/usage.err" >&2
+    exit 1
+  fi
+}
+
+check_usage_error "-o needs a file name"   "$IN" -o
+check_usage_error "-o needs a file name"   -o --cpu "$IN"
+check_usage_error "unknown option: --fast" "$IN" --fast
+check_usage_error "no input file"          --cpu
+check_usage_error "more than one input"    "$IN" "$IN"
+check_usage_error "no such file"           "$TMP/missing.mlir"
+echo "OK: a mistake on the command line is named and exits with 2"
+
+# A compilation that fails must leave the previous output alone. It used to
+# empty the file first, and the next build step then picked up the empty file.
+echo "previous output" > "$TMP/kept.c"
+if "$CLI" "$ROOT/tests/inputs/reject_branch.mlir" -o "$TMP/kept.c" > /dev/null 2>&1; then
+  echo "FAIL: reject_branch compiled, expected an error" >&2
+  exit 1
+fi
+if [[ "$(cat "$TMP/kept.c")" != "previous output" ]]; then
+  echo "FAIL: a failed compilation overwrote the previous output" >&2
+  exit 1
+fi
+if compgen -G "$TMP/kept.c.part.*" > /dev/null; then
+  echo "FAIL: a failed compilation left a partial file behind" >&2
+  exit 1
+fi
+echo "OK: a failed compilation leaves the previous output as it was"
+
+# The model name becomes a C function and the prefix of the weight arrays.
+# build_model.sh checks it before anything is run, so this needs no Python.
+BUILD="$ROOT/model-tools/build_model.sh"
+status=0
+"$BUILD" --q88 "$ROOT/model-tools/examples/tiny-cnn/tiny_cnn_float.tflite" \
+    har-live -o "$TMP/named" > /dev/null 2> "$TMP/named.err" || status=$?
+if [[ $status -ne 2 ]] || ! grep -q "cannot be a name in C" "$TMP/named.err"; then
+  echo "FAIL: build_model.sh took 'har-live' as a model name" >&2
+  cat "$TMP/named.err" >&2
+  exit 1
+fi
+if ! "$BUILD" --help 2> /dev/null | grep -q '^usage: build_model.sh'; then
+  echo "FAIL: build_model.sh --help does not print the usage and exit with 0" >&2
+  exit 1
+fi
+echo "OK: build_model.sh refuses a model name that is not a name in C"
