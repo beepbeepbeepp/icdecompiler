@@ -42,6 +42,9 @@ def main():
                     help="tensor index to compare against; default is the model output")
     ap.add_argument("--trials", type=int, default=30)
     ap.add_argument("--seed", type=int, default=11)
+    ap.add_argument("--max-diff", type=int, default=None,
+                    help="pass on closeness instead of on the class: no output "
+                         "may differ from the interpreter by more than this")
     args = ap.parse_args()
 
     interp = Interpreter(model_path=args.model)
@@ -87,6 +90,11 @@ def main():
     print(f"\nbit-exact       : {exact}/{n}")
     print(f"class agreement : {same_class}/{n}")
     print(f"max abs diff    : {max_abs}")
+    if args.max_diff is not None:
+        if max_abs > args.max_diff:
+            print(f"FAIL: the largest difference is above {args.max_diff}")
+            return 1
+        return 0
     return 0 if same_class == n else 1
 
 

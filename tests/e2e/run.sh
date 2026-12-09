@@ -110,3 +110,31 @@ else
   done
   echo "OK: tiny-cnn stays within 0.02 of its float model on both paths"
 fi
+
+# The INT8 path, on a model made to catch one mistake. Its global average
+# pooling reads a tensor with as many time steps as channels, [1, 8, 8], so
+# the shapes do not say which axis is averaged: the importer has to read that
+# from the model. INT8 code follows the TFLite interpreter to within one step,
+# since the two round the average slightly differently.
+if ! python3 -c "import numpy, tflite, ai_edge_litert" > /dev/null 2>&1; then
+  echo "SKIP: INT8 importer not checked, python3 has no ai-edge-litert (see Setup in model-tools/README.md)"
+else
+  if ! ( cd "$ROOT/model-tools" &&
+         ./build_model.sh --int8 examples/test-models/mean_square_int8.tflite mean_sq -o "$TMP/int8" ) \
+       > "$TMP/int8.log" 2>&1; then
+    echo "FAIL: build_model.sh does not get through the INT8 test model" >&2
+    tail -20 "$TMP/int8.log" >&2
+    exit 1
+  fi
+  gcc $STRICT_CFLAGS -O2 -I"$TMP/int8" \
+      "$ROOT/model-tools/testbench/test_host_mean.c" \
+      "$TMP/int8/mean_sq.c" "$TMP/int8/mean_sq_weights.c" -o "$TMP/host_int8"
+  if ! python3 "$ROOT/model-tools/tools/verify_c.py" \
+       "$ROOT/model-tools/examples/test-models/mean_square_int8.tflite" \
+       "$TMP/host_int8" --input-shape 16 3 --max-diff 1 > "$TMP/verify_int8.log" 2>&1; then
+    echo "FAIL: the INT8 test model is further than 1 from the TFLite interpreter" >&2
+    tail -4 "$TMP/verify_int8.log" >&2
+    exit 1
+  fi
+  echo "OK: an INT8 model stays within 1 of the TFLite interpreter"
+fi

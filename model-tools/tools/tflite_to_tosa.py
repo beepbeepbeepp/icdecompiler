@@ -73,6 +73,11 @@ class TFLiteModel:
     def is_constant(self, idx):
         return self.m.Buffers(self.sg.Tensors(idx).Buffer()).DataLength() > 0
 
+    def int32_values(self, idx):
+        """The values of a constant int32 tensor, such as a list of axes."""
+        raw = self.m.Buffers(self.sg.Tensors(idx).Buffer()).DataAsNumpy()
+        return [int(v) for v in np.frombuffer(raw.tobytes(), dtype=np.int32)]
+
     def operators(self):
         for i in range(self.sg.OperatorsLength()):
             op = self.sg.Operators(i)
@@ -389,7 +394,7 @@ def _fully_connected(b, op):
 
 @handler("MEAN")
 def _mean(b, op):
-    """Mean over one axis becomes reduce_sum plus a rescale that folds in 1/N."""
+    """Mean becomes a reduce_sum per axis plus a rescale that folds in 1/N."""
     m = b.model
     x_idx = op.inputs[0]
     dst = op.outputs[0]
@@ -397,21 +402,29 @@ def _mean(b, op):
     in_shape = m.shape(x_idx)
     out_shape = m.shape(dst)
 
-    # the reduced axis is the one that disappears
-    axis = next(i for i, d in enumerate(in_shape)
-                if i >= len(out_shape) or out_shape[i] != d)
-    count = in_shape[axis]
+    # The axes to average over are the second input of the operator. They
+    # cannot be worked out from the shapes: [1, 8, 8] -> [1, 8] looks the same
+    # whichever of the two 8s went away. A negative axis counts from the end.
+    axes = sorted(a % len(in_shape) for a in m.int32_values(op.inputs[1]))
+    count = 1
+    for axis in axes:
+        count *= in_shape[axis]
 
     # widen to 32 bits first: TOSA requires reduce_sum to keep the element type
     n_wide = b.fresh("v")
     b.emit(f"{n_wide} = tosa.cast {b.name_of(x_idx)}"
            f" : ({mlir_type(in_shape, 'i8')}) -> {mlir_type(in_shape, 'i32')}")
 
+    # TOSA sums over one axis at a time, and keeps that axis with size one
     sum_shape = list(in_shape)
-    sum_shape[axis] = 1
-    n_sum = b.fresh("a")
-    b.emit(f"{n_sum} = tosa.reduce_sum {n_wide} {{axis = {axis} : i32}}"
-           f" : ({mlir_type(in_shape, 'i32')}) -> {mlir_type(sum_shape, 'i32')}")
+    n_sum = n_wide
+    for axis in axes:
+        src_shape = list(sum_shape)
+        sum_shape[axis] = 1
+        n_next = b.fresh("a")
+        b.emit(f"{n_next} = tosa.reduce_sum {n_sum} {{axis = {axis} : i32}}"
+               f" : ({mlir_type(src_shape, 'i32')}) -> {mlir_type(sum_shape, 'i32')}")
+        n_sum = n_next
 
     # remove the accumulated input zero point before rescaling: TOSA requires
     # input_zp to be zero when the input is already 32-bit
@@ -419,7 +432,7 @@ def _mean(b, op):
     out_scales, out_zps = m.quant(dst)
     offset = int(in_zps[0]) * count
     if offset != 0:
-        n_off = b.const([offset], [1, 1, 1][:len(sum_shape)], "i32")
+        n_off = b.const([offset], [1] * len(sum_shape), "i32")
         n_sub = b.fresh("a")
         b.emit(f"{n_sub} = tosa.sub {n_sum}, {n_off}"
                f" : ({mlir_type(sum_shape, 'i32')},"
@@ -444,7 +457,7 @@ def _mean(b, op):
            f" : ({mlir_type(sum_shape, 'i32')}, tensor<1xi32>, tensor<1xi8>,"
            f" tensor<1xi32>, tensor<1xi8>) -> {mlir_type(sum_shape, 'i8')}")
 
-    # drop the reduced axis to match the output shape
+    # drop the reduced axes to match the output shape
     os_ = b.fresh("s")
     b.emit(f"{os_} = tosa.const_shape {{values = dense<[{', '.join(map(str, out_shape))}]>"
            f" : tensor<{len(out_shape)}xindex>}} : () -> !tosa.shape<{len(out_shape)}>")
