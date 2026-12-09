@@ -100,8 +100,9 @@ including one case that compiles the CPU and accelerator paths into the same
 program and checks they agree. `compile` checks the output builds against the
 driver header. `ops` reports which TOSA operators reach C and which of them go
 to the accelerator. `e2e` takes one small model, tiny-cnn, through the whole
-flow and checks its output on both paths; the step from the `.tflite` to TOSA
-needs the Python environment of `model-tools` and is skipped without it. The
+flow and checks its output on both paths; the steps that read the `.tflite`,
+the import to TOSA and the comparison with the float model, need the Python
+environment of `model-tools` and are skipped without it. The
 run ends with a check that every file in `tests/inputs` is used by a test.
 
 ## How it works

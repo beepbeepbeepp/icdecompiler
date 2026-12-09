@@ -96,11 +96,14 @@ python3 tools/verify_c.py model_int8.tflite ./har_test \
 
 # Q8.8, against the float model
 gcc -O2 -Iout testbench/test_host_q88.c out/har.c out/har_weights.c -o har_q88_test
-python3 tools/verify_q88.py savedmodeldir ./har_q88_test
+python3 tools/verify_q88.py model_float.tflite ./har_q88_test
 ```
 
-Reports three things: how often the output matches exactly, how often the
-predicted class matches, and the largest difference.
+Both run the model itself in the TFLite interpreter and feed the C program the
+same inputs. The INT8 check reports how often the output matches exactly, how
+often the predicted class matches, and the largest difference. The Q8.8 check
+reports the class agreement and the largest difference from the float model;
+an exact match is not possible there, since the float model does not round.
 
 Matching classes every time is enough to use the model. Exact matches down to
 the last digit only matter for publication.

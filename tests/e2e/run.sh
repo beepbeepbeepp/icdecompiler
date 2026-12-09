@@ -13,8 +13,10 @@
 #   tiny.mlir -> C for the CPU and C for the accelerator -> run -> four logits
 #
 # The importer half, from the float .tflite to those three files, needs numpy
-# and the tflite package. It runs when python3 has them, and is reported as
-# skipped when it does not.
+# and the tflite package. A last step runs the float model itself and compares
+# the generated code with it, which needs ai-edge-litert as well. Each of the
+# two runs when python3 has what it needs, and is reported as skipped when it
+# does not.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -65,23 +67,46 @@ if [[ -x "$ROOT/model-tools/.venv/bin/python3" ]]; then
 fi
 if ! python3 -c "import numpy, tflite" > /dev/null 2>&1; then
   echo "SKIP: importer not checked, python3 has no numpy and tflite (see Setup in model-tools/README.md)"
-  exit 0
-fi
-
-# Run from model-tools with a relative path: the path of the model is written
-# into the first line of the weight files.
-if ! ( cd "$ROOT/model-tools" &&
-       ./build_model.sh --q88 examples/tiny-cnn/tiny_cnn_float.tflite tiny -o "$TMP/regen" ) \
-     > "$TMP/regen.log" 2>&1; then
-  echo "FAIL: build_model.sh does not get through tiny-cnn" >&2
-  tail -20 "$TMP/regen.log" >&2
-  exit 1
-fi
-for f in tiny.mlir tiny_weights.c tiny_weights.h; do
-  if ! cmp -s "$TMP/regen/$f" "$HERE/$f"; then
-    echo "FAIL: the importer no longer produces tests/e2e/$f from the float .tflite" >&2
-    diff "$HERE/$f" "$TMP/regen/$f" | head -6 >&2 || true
+else
+  # Run from model-tools with a relative path: the path of the model is written
+  # into the first line of the weight files.
+  if ! ( cd "$ROOT/model-tools" &&
+         ./build_model.sh --q88 examples/tiny-cnn/tiny_cnn_float.tflite tiny -o "$TMP/regen" ) \
+       > "$TMP/regen.log" 2>&1; then
+    echo "FAIL: build_model.sh does not get through tiny-cnn" >&2
+    tail -20 "$TMP/regen.log" >&2
     exit 1
   fi
-done
-echo "OK: the importer produces tiny.mlir and the weights from the float .tflite"
+  for f in tiny.mlir tiny_weights.c tiny_weights.h; do
+    if ! cmp -s "$TMP/regen/$f" "$HERE/$f"; then
+      echo "FAIL: the importer no longer produces tests/e2e/$f from the float .tflite" >&2
+      diff "$HERE/$f" "$TMP/regen/$f" | head -6 >&2 || true
+      exit 1
+    fi
+  done
+  echo "OK: the importer produces tiny.mlir and the weights from the float .tflite"
+fi
+
+# Against the float model itself, run by the TFLite interpreter on thirty
+# inputs. The expected logits above only show that nothing has changed; this
+# shows that the numbers were right to begin with. tiny-cnn has random weights
+# and outputs that lie close together, so it is the size of the difference
+# that is checked, not the class: 0.02 is five steps of Q8.8, three times what
+# is measured.
+if ! python3 -c "import numpy, tflite, ai_edge_litert" > /dev/null 2>&1; then
+  echo "SKIP: float model not compared, python3 has no ai-edge-litert (see Setup in model-tools/README.md)"
+else
+  for id in cpu acc; do
+    gcc -O2 -DQ88 -I"$HERE" -I"$ROOT/tests/numeric" \
+        "$ROOT/model-tools/testbench/test_host_tiny.c" \
+        "$TMP/tiny_$id.c" "$HERE/tiny_weights.c" -o "$TMP/host_$id"
+    if ! python3 "$ROOT/model-tools/tools/verify_q88.py" \
+         "$ROOT/model-tools/examples/tiny-cnn/tiny_cnn_float.tflite" \
+         "$TMP/host_$id" --max-diff 0.02 > "$TMP/verify_$id.log" 2>&1; then
+      echo "FAIL: tiny-cnn ($id) is further than 0.02 from its float model" >&2
+      tail -4 "$TMP/verify_$id.log" >&2
+      exit 1
+    fi
+  done
+  echo "OK: tiny-cnn stays within 0.02 of its float model on both paths"
+fi
