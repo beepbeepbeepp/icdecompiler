@@ -61,6 +61,11 @@ Compiler and model tools, ready to use without building LLVM.
     source model-tools/.venv/bin/activate
     pip install -r model-tools/requirements.txt
 
+That covers models that come as a .tflite. A SavedModel or a .keras file is
+converted first, which needs TensorFlow:
+
+    pip install -r model-tools/requirements-convert.txt
+
 ## Use
 
     ./model-tools/build_model.sh --int8 model.tflite net -o out/

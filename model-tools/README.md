@@ -12,6 +12,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+That is all both paths need when the model comes as a `.tflite`, about 150 MB.
+Starting from a SavedModel or a `.keras` file, or rebuilding the example
+models, needs TensorFlow as well, about 2 GB more:
+
+```bash
+pip install -r requirements-convert.txt
+```
+
+The versions in both files are the ones the tests run with, on Python 3.12.
+
 ICDeCompiler must already be built. If it is not at `../icdecompiler`, set
 `ICDECOMPILER` to the path of its executable.
 
@@ -112,11 +122,12 @@ the last digit only matter for publication.
 
 ```
 model-tools/
-├── build_model.sh       one command for the whole flow
-├── requirements.txt
-├── tools/               scripts build_model.sh calls
-├── testbench/           host wrappers for verification
-└── examples/har/        example model
+├── build_model.sh             one command for the whole flow
+├── requirements.txt           what a .tflite model needs
+├── requirements-convert.txt   plus TensorFlow, for a SavedModel or .keras
+├── tools/                     scripts build_model.sh calls
+├── testbench/                 host wrappers for verification
+└── examples/har/              example model
 ```
 
 ## Things worth knowing

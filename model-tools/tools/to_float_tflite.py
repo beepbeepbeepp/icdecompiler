@@ -30,8 +30,9 @@ def main():
         import tensorflow as tf
     except ImportError:
         print("error: converting a SavedModel or a .keras file needs "
-              "TensorFlow (pip install tensorflow), or convert the model "
-              "where it was trained and pass the float .tflite instead")
+              "TensorFlow (pip install -r requirements-convert.txt), or "
+              "convert the model where it was trained and pass the float "
+              ".tflite instead")
         return 1
 
     if os.path.isdir(args.model):

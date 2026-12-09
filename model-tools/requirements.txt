@@ -1,7 +1,6 @@
-# Reading and verifying models. TensorFlow is only needed to convert a
-# SavedModel or a .keras file to the float .tflite that the Q8.8 path reads
-# (tools/to_float_tflite.py).
-numpy
-tflite
-ai-edge-litert
-tensorflow
+# What model-tools needs when the model comes as a .tflite: both paths and
+# both verification tools. These are the versions the tests run with, on
+# Python 3.12. Newer ones may work but have not been tried.
+numpy==2.5.4
+tflite==2.18.0
+ai-edge-litert==2.3.0
