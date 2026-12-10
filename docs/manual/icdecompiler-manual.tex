@@ -34,14 +34,14 @@
 
 \definecolor{icdecred}{HTML}{A51C24}
 
+\newcommand{\version}{1.0.0}
+
 \setlength{\headheight}{25pt}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\includegraphics[height=0.6cm]{icdec-logo}}
-\fancyhead[R]{\small ICDeCompiler v1.0}
+\fancyhead[R]{\small ICDeCompiler v\version}
 \fancyfoot[C]{\thepage}
-
-\newcommand{\version}{1.0}
 
 \begin{document}
 
@@ -124,8 +124,9 @@ ICDeCompiler is designed around a few simple goals.
     the same results.
 
   \item \textbf{Checked before it reaches the board.} The generated code can
-    be tested on a PC against the original model. Mistakes are found early,
-    where they are easy to fix.
+    be tested on a PC against the original model
+    (Section~\ref{sec:verify}). Mistakes are found early, where they are easy
+    to fix.
 
   \item \textbf{Made for small devices.} The generated code needs no operating
     system, no dynamic memory and no extra libraries, so it fits on bare-metal
@@ -145,7 +146,7 @@ ICDeCompiler is designed around a few simple goals.
 ICDeCompiler does not train or quantize models; that is done beforehand with
 the usual tools. It works with inputs of fixed size only. It also does not yet
 try to make the generated code fast: the first priority is that the results are
-correct.
+correct. Section~\ref{sec:limits} lists the limits of this version.
 
 \section{Overview}
 
@@ -167,12 +168,12 @@ the target's own toolchain.
     arrow/.style={-{Stealth[length=2.2mm]}, thick}
   ]
 
-  \node[file] (model) {Trained model\\[-1pt]\footnotesize .tflite or SavedModel};
+  \node[file] (model) {Trained model\\[-1pt]\footnotesize \texttt{.tflite}};
   \node[tool, below=of model] (mt) {model-tools\\[-1pt]\footnotesize separate weights and structure};
   \node[file, below left=of mt] (w) {Weights\\[-1pt]\footnotesize \texttt{net\_weights.c/.h}};
   \node[file, below right=of mt] (mlir) {Model structure\\[-1pt]\footnotesize \texttt{net.mlir}};
   \node[tool, below=of mlir] (cc) {ICDeCompiler\\[-1pt]\footnotesize split CPU and accelerator};
-  \node[file, below=of cc] (c) {Inference code\\[-1pt]\footnotesize \texttt{net.c}};
+  \node[file, below=of cc] (c) {Inference code\\[-1pt]\footnotesize \texttt{net.c}, \texttt{net.h}};
   \node[file] (fw) at ($(w |- c)!0.5!(c) + (0,-1.9)$) {Firmware\\[-1pt]\footnotesize \texttt{main.c}, drivers};
   \node[box, below=of fw] (gcc) {Target GCC};
   \node[hw, below=1.8cm of gcc] (soc) {RISC-V SoC\\[-1pt]\footnotesize CPU and accelerator};
@@ -229,45 +230,61 @@ In both cases \texttt{model-tools} needs a Python environment of its own, and
 the generated code is built later with the target's GCC, which is not part of
 ICDeCompiler.
 
+ICDeCompiler is developed and tested on Linux (Ubuntu 24.04, x86-64). On
+Windows it is meant to be used inside WSL2, which has not been tested.
+
 \subsection{From the release package}
 
 The release is a single archive with the compiler, \texttt{model-tools}, the
-small runtime the generated code depends on, and a reference copy of the
-accelerator driver header. The compiler binaries have been stripped and depend
-only on standard system libraries, so LLVM does not need to be installed.
+driver of the accelerator, and a small runtime for models that use
+\texttt{exp} or \texttt{sigmoid}. The compiler binaries have been stripped and
+depend only on standard system libraries, so LLVM does not need to be
+installed.
 
 \begin{lstlisting}[language=bash]
-tar xzf icdecompiler-bin-<date>.tar.gz
+tar xzf icdecompiler-bin-<version>.tar.gz
 cd icdecompiler
-./icdecompiler --help
+./setup.sh
+./icdecompiler --version
 \end{lstlisting}
+
+\texttt{setup.sh} prepares the Python environment, described below. The file
+\texttt{VERSION} in the package gives the version and the commit the package
+was made from, \texttt{CHANGELOG.md} what changed in each version, and
+\texttt{BUILD-INFO.txt} the system libraries the binaries need. The package
+needs a Linux with a C library not much older than the one named there.
 
 The \texttt{icdecompiler} script detects whether it is run from a release
 package or from a source tree, so the same commands work in both.
 
 \subsection{Python environment for model-tools}
 
-\texttt{model-tools} reads TensorFlow Lite and Keras models, so it needs
-TensorFlow and a few other packages. They are listed in
-\texttt{model-tools/requirements.txt}. A virtual environment keeps them apart
+\texttt{model-tools} is written in Python and needs a few packages to read
+models. \texttt{setup.sh}, at the top of the package and of the source tree,
+creates a virtual environment for them in \texttt{model-tools/.venv}, apart
 from the rest of the system:
 
 \begin{lstlisting}[language=bash]
-cd model-tools
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+./setup.sh
 \end{lstlisting}
 
-The environment has to be activated again in every new terminal before
-\texttt{model-tools} is used. Most errors from \texttt{build\_model.sh} that
-mention a missing module come from forgetting this step.
+It installs the package versions the tests run with, on Python 3.12, and
+takes about 150 MB. \texttt{build\_model.sh} finds this environment by itself,
+so nothing has to be activated.
+
+That is all a model that comes as a \texttt{.tflite} file needs. A model that
+comes as a TensorFlow SavedModel or a \texttt{.keras} file is converted to a
+\texttt{.tflite} first, and only that step needs TensorFlow, about 2 GB more:
+
+\begin{lstlisting}[language=bash]
+./setup.sh --convert
+\end{lstlisting}
 
 \subsection{From source}
 
 Building from source requires a build of LLVM with MLIR enabled. The compiler
-is developed against LLVM commit \texttt{de26036ecb4b} (30 July 2026). Other
-versions may not work, since MLIR changes often between commits.
+is developed against LLVM 24, commit \texttt{de26036ecb4b} (30 July 2026).
+Other versions may not work, since MLIR changes often between commits.
 
 \begin{lstlisting}[language=bash]
 git clone https://github.com/beepbeepbeepp/icdecompiler.git
@@ -294,9 +311,11 @@ reference:
 ./tests/run-all.sh
 \end{lstlisting}
 
-Every check prints a line starting with \texttt{OK}, followed by a table of the
-operators that can be compiled to C and those that can run on the accelerator.
-The test suite is not part of the release package.
+Every check prints a line starting with \texttt{OK}. The run also prints a
+table of the operators that can be compiled to C and those that can run on the
+accelerator. The checks that read a \texttt{.tflite} model need the Python
+environment and print \texttt{SKIP} without it. The test suite is not part of
+the release package.
 
 \section{Usage}
 \label{sec:usage}
@@ -305,7 +324,8 @@ Using ICDeCompiler comes down to three steps: generate the C files from the
 trained model, call the generated function from the firmware, and build the
 firmware with the target's GCC. The first step is a single script,
 \texttt{build\_model.sh}, which runs \texttt{model-tools} and the compiler in
-the right order.
+the right order. Before the code goes to the board it can be checked on the
+PC, which is the subject of Section~\ref{sec:verify}.
 
 \subsection{Choosing a number format}
 
@@ -317,7 +337,7 @@ Section~\ref{sec:formats}; for now the choice is simple:
 \toprule
  & INT8 & Q8.8 \\
 \midrule
-Input model     & quantized \texttt{.tflite} & float SavedModel \\
+Input model     & quantized \texttt{.tflite} & float \texttt{.tflite} \\
 Runs on         & CPU only                   & CPU, or CPU with accelerator \\
 Data type       & \texttt{int8\_t}           & \texttt{int16\_t} \\
 Script option   & \texttt{--int8}            & \texttt{--q88} \\
@@ -329,32 +349,71 @@ Use INT8 when the model will run on the CPU and memory is tight. Use Q8.8 when
 the accelerator is needed, since the accelerator currently only accepts Q8.8
 data.
 
+\subsection{Supported layers}
+\label{sec:layers}
+
+The two formats do not take the same layers. The Q8.8 path is the narrower
+one:
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Layer & INT8 & Q8.8 \\
+\midrule
+Conv1D                              & yes & yes \\
+Conv2D                              & yes & no  \\
+DepthwiseConv1D, DepthwiseConv2D    & yes & no  \\
+Dense, with or without bias         & yes & yes \\
+MaxPooling                          & yes & 1D  \\
+GlobalAveragePooling                & yes & 1D  \\
+Add, for residual connections       & yes & no  \\
+Reshape, Flatten                    & yes & no  \\
+ReLU                                & yes & yes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Add takes two inputs of the same shape. Flatten works in a model with a fixed
+batch of one, given before the model is converted, for example with
+\texttt{keras.Input(shape=..., batch\_size=1)}. A softmax at the end of the
+model is left out, since the largest output is the same without it; the
+generated function returns the values before the softmax.
+
+A model that uses anything else, such as an activation other than ReLU, is
+refused with a message that names the layer.
+
 \subsection{Generating the C files}
 \label{sec:generate}
 
-\texttt{build\_model.sh} is run from the \texttt{model-tools} directory, with
-the Python environment activated:
+\texttt{build\_model.sh} is in the \texttt{model-tools} directory and can be
+run from anywhere:
 
 \begin{lstlisting}[language=bash]
-build_model.sh --int8|--q88 <model> <name> [-o outdir] [--array]
+build_model.sh --int8|--q88 [options] <model> <name>
 \end{lstlisting}
 
 \begin{description}
   \item[\texttt{--int8} or \texttt{--q88}] the number format, as chosen above.
-  \item[\texttt{<model>}] the trained model: a \texttt{.tflite} file for
-    INT8, a SavedModel directory for Q8.8.
+  \item[\texttt{<model>}] the trained model: a quantized \texttt{.tflite} file
+    for INT8, a float \texttt{.tflite} file for Q8.8. With \texttt{--q88}, a
+    SavedModel directory or a \texttt{.keras} file can be given instead; it is
+    converted first, which needs TensorFlow.
   \item[\texttt{<name>}] the name used for the generated files and for the
-    inference function.
-  \item[\texttt{-o outdir}] the directory the files are written to.
+    inference function. It has to be a valid C identifier.
+  \item[\texttt{-o outdir}] the directory the files are written to. Without
+    it, the current directory.
   \item[\texttt{--array}] send matrix multiplications to the accelerator.
     Without it, everything runs on the CPU.
+  \item[\texttt{--help}, \texttt{--version}] show the options, or the version.
 \end{description}
 
+Options can come in any order, before or after the model and the name.
+
 For example, the small test model in \texttt{examples/tiny-cnn}, in Q8.8 with
-the accelerator:
+the accelerator, from the \texttt{model-tools} directory:
 
 \begin{lstlisting}[language=bash]
-./build_model.sh --q88 examples/tiny-cnn/savedmodel_tiny tiny \
+./build_model.sh --q88 examples/tiny-cnn/tiny_cnn_float.tflite tiny \
     -o out/ --array
 \end{lstlisting}
 
@@ -363,10 +422,13 @@ It is a small network with random weights, made by
 \texttt{examples/tiny-cnn/make\_tiny\_cnn.py}, and is useful for checking that
 everything works before trying a real model.
 
-This writes four files:
+This writes five files:
 
 \begin{description}
   \item[\texttt{tiny.c}] the inference function \texttt{tiny()}.
+  \item[\texttt{tiny.h}] the prototype of \texttt{tiny()}, and
+    \texttt{tiny\_infer()}, which calls it with the weights of the model
+    filled in. This is the header the firmware includes.
   \item[\texttt{tiny\_weights.c}, \texttt{tiny\_weights.h}] the weights and
     biases as constant C arrays.
   \item[\texttt{tiny.mlir}] the model structure in TOSA. The firmware does not
@@ -380,6 +442,11 @@ on a TOSA file:
 ./icdecompiler tiny.mlir -o tiny.c          # accelerator
 ./icdecompiler tiny.mlir -o tiny.c --cpu    # CPU only
 \end{lstlisting}
+
+Run this way it writes \texttt{tiny.c} and a \texttt{tiny.h} with the
+prototype only; \texttt{tiny\_infer()} is added by \texttt{build\_model.sh},
+which knows the weights. A compilation that fails leaves the files of the
+previous one as they were.
 
 The two defaults are opposite: \texttt{build\_model.sh} keeps everything on
 the CPU unless \texttt{--array} is given, while \texttt{icdecompiler} uses the
@@ -414,34 +481,24 @@ ICDeCompiler summary
 \end{description}
 
 The summary is a quick check that the model was mapped as expected. With
-\texttt{--array}, a convolutional model should show all of its MACs on the
-accelerator. Work that is not a multiply-accumulate, such as pooling, adding
-biases and requantization, always runs on the CPU and does not appear in
-these numbers.
+\texttt{--array}, a convolutional model in Q8.8 should show all of its MACs on
+the accelerator. When a layer with such work stays on the CPU, the compiler
+also prints a warning that says why (Section~\ref{sec:accel}). Work that is
+not a multiply-accumulate, such as pooling, adding biases and requantization,
+always runs on the CPU and does not appear in these numbers.
 
 \subsection{Calling the generated code}
 
-The generated function takes the input, then every weight and bias array in
-the order the layers appear in the model, and finally the output. It allocates
-nothing; the result is written into the output array. The return value is a
-status: 0 when the model ran to the end, or the negative code of the driver
-when an accelerator call failed, in which case the output is not valid. With
-\texttt{--cpu} it is always 0.
-
-For the example above, the function has eleven input parameters (the input
-and ten weight and bias arrays) and one output buffer:
+The firmware includes \texttt{tiny.h} and calls \texttt{tiny\_infer()} with
+the input and the output array. The function allocates nothing; the result is
+written into the output array. The return value is a status: 0 when the model
+ran to the end, or the negative code of the driver when an accelerator call
+failed, in which case the output is not valid. Without the accelerator it is
+always 0.
 
 \begin{lstlisting}[language=C]
 #include <stdint.h>
-#include "tiny_weights.h"
-
-int32_t tiny(int16_t in[1][1][64][3],
-          int16_t w1[4][1][5][3], int32_t b1[4],
-          int16_t w2[8][1][3][4], int32_t b2[8],
-          int16_t w3[8][1][3][8], int32_t b3[8],
-          int16_t wf1[1][8][8],   int32_t bf1[8],
-          int16_t wf2[1][8][4],   int32_t bf2[4],
-          int16_t out[1][1][4]);
+#include "tiny.h"
 
 static int16_t input[1][1][64][3];
 static int16_t logits[1][1][4];
@@ -450,34 +507,43 @@ int main(void)
 {
     /* fill input[0][0][t][axis] with sensor data, in Q8.8 */
 
-    int32_t rc = tiny(input,
-         (int16_t (*)[1][5][3])tiny_conv1_w, (int32_t *)tiny_conv1_b,
-         (int16_t (*)[1][3][4])tiny_conv2_w, (int32_t *)tiny_conv2_b,
-         (int16_t (*)[1][3][8])tiny_conv3_w, (int32_t *)tiny_conv3_b,
-         (int16_t (*)[8][8])tiny_fc1_w,      (int32_t *)tiny_fc1_b,
-         (int16_t (*)[8][4])tiny_fc2_w,      (int32_t *)tiny_fc2_b,
-         logits);
+    int32_t rc = tiny_infer(input, logits);
     if (rc != 0)
         return rc;   /* the accelerator failed, logits are not valid */
 
-    /* logits[0][0][i] now holds the score of class i */
+    /* logits[0][0][i] now holds the score of class i, in Q8.8 */
     return 0;
 }
 \end{lstlisting}
-
-The weight arrays are stored flat in \texttt{tiny\_weights.c}, while the
-function expects them with their full shape, so they are cast. The data is not
-copied. The exact prototype for a model can be read from the top of the
-generated \texttt{.c} file.
 
 Input and output are best declared \texttt{static}, as above. On small
 targets the stack is only a few kilobytes, and an input array of a real model
 can be larger than that.
 
+\texttt{tiny\_infer()} is a short wrapper. The function the compiler
+generates, \texttt{tiny()}, takes the input, then every weight and bias array
+in the order the layers appear in the model, and finally the output:
+
+\begin{lstlisting}[language=C]
+int32_t tiny(int16_t input[1][1][64][3],
+             int16_t conv1_w[4][1][5][3], int32_t conv1_b[4],
+             int16_t conv2_w[8][1][3][4], int32_t conv2_b[8],
+             int16_t conv3_w[8][1][3][8], int32_t conv3_b[8],
+             int16_t fc1_w[1][8][8],      int32_t fc1_b[8],
+             int16_t fc2_w[1][8][4],      int32_t fc2_b[4],
+             int16_t out[1][1][4]);
+\end{lstlisting}
+
+It can be called directly, for example to run one structure with a second set
+of weights. The weight arrays in \texttt{tiny\_weights.c} are constant, while
+this function takes plain arrays, so they have to be cast, the way
+\texttt{tiny\_infer()} does in \texttt{tiny.h}. The data is not copied.
+
 \subsection{Building for the target}
 
-The generated files are added to the firmware sources like any other C file.
-On the PULPissimo targets used in the lab, two sets of compiler flags matter:
+The firmware build needs \texttt{tiny.c} and \texttt{tiny\_weights.c} among
+its sources and the two headers on its include path. On the PULPissimo targets
+used in the lab, two sets of compiler flags matter:
 
 \begin{description}
   \item[No floating-point unit.] The cores have no FPU, but the default
@@ -492,38 +558,134 @@ On the PULPissimo targets used in the lab, two sets of compiler flags matter:
 
 With \texttt{--array}, the generated code includes \texttt{systolic\_drv.h}
 and calls the accelerator through the driver function
-\texttt{systolic\_multiply\_large()}. The driver comes with the accelerator,
-not with ICDeCompiler. The copy in the release package only describes the
-interface the compiler expects; the firmware has to be built against the
-driver from the hardware team. Section~\ref{sec:accel} describes this
-interface.
+\texttt{systolic\_multiply\_large\_hwpe()}. The header is at the top of the
+release package and of the source tree; put it on the include path as well.
+Section~\ref{sec:accel} describes what the compiler sends to the accelerator
+and what the driver needs from the firmware.
+
+A model that uses \texttt{exp} or \texttt{sigmoid} calls \texttt{expf}. The
+math library of the PULP toolchain is built for cores with an FPU, so on a
+core without one that call cannot run. For such a model, add
+\texttt{runtime/icdec\_expf.c} to the firmware sources. Built with the flags
+of the firmware it uses no FPU instructions, and the linker takes it in place
+of the library's. Whether a model needs it shows in the generated file: look
+for \texttt{expf} in \texttt{tiny.c}.
+
+\section{Checking the generated code on a PC}
+\label{sec:verify}
+
+The generated code is plain C, so it can be built and run on the PC before it
+goes to the board. \texttt{model-tools} has two scripts that do this and
+compare the result with the model itself, run by the TFLite interpreter on
+the same random inputs:
+
+\begin{description}
+  \item[\texttt{tools/verify\_c.py}] for INT8, against the quantized model.
+  \item[\texttt{tools/verify\_q88.py}] for Q8.8, against the float model.
+\end{description}
+
+Both need a small wrapper program that reads one input from standard input,
+calls the model and prints the outputs. \texttt{model-tools/testbench} has
+wrappers for the example models; a wrapper for a new model is a copy of one
+of them with the sizes changed.
+
+For the example of Section~\ref{sec:generate}, from the \texttt{model-tools}
+directory:
+
+\begin{lstlisting}[language=bash]
+gcc -O2 -DQ88 -Iout -Itestbench/host testbench/test_host_tiny.c \
+    out/tiny.c out/tiny_weights.c -o tiny_test
+
+.venv/bin/python3 tools/verify_q88.py \
+    examples/tiny-cnn/tiny_cnn_float.tflite ./tiny_test --max-diff 0.02
+\end{lstlisting}
+
+\begin{lstlisting}
+class agreement : 30/30
+largest diff    : 0.0068  (1.7 steps of Q8.8)
+\end{lstlisting}
+
+Code generated with \texttt{--array} calls the accelerator, which a PC does
+not have. \texttt{testbench/host} holds a stand-in for the driver that does
+the same multiplication in plain C; \texttt{-Itestbench/host} in the command
+above puts it in the place of the real \texttt{systolic\_drv.h}. Code
+generated for the CPU does not need it.
+
+The INT8 check is run the same way, and is given the shape of the input:
+
+\begin{lstlisting}[language=bash]
+./build_model.sh --int8 examples/tiny-cnn/tiny_cnn_int8.tflite tiny -o out8/
+
+gcc -O2 -Iout8 testbench/test_host_tiny.c \
+    out8/tiny.c out8/tiny_weights.c -o tiny_test8
+
+.venv/bin/python3 tools/verify_c.py \
+    examples/tiny-cnn/tiny_cnn_int8.tflite ./tiny_test8 --input-shape 64 3
+\end{lstlisting}
+
+The INT8 check reports how often the outputs are exactly those of the
+interpreter, how often the predicted class is the same, and the largest
+difference. The Q8.8 check reports the class agreement and the largest
+difference from the float model; an exact match is not possible there, since
+the float model does not round.
+
+By default a check passes when the predicted class is the same for every
+input, which is what matters for a trained model. With \texttt{--max-diff} it
+passes on closeness instead: no output may be further from the reference than
+the value given. That is the better test for a model such as tiny-cnn, whose
+random weights give outputs too close together for the class to mean much.
 
 \section{Number formats}
 \label{sec:formats}
 
-The cores in the lab's SoC have no floating-point unit, so every model has to run with integers. ICDeCompiler supports two integer formats. They differ in where the model comes from, how numbers are stored, and which hardware can run them.
+The cores in the lab's SoC have no floating-point unit, so every model has to
+run with integers. ICDeCompiler supports two integer formats. They differ in
+where the model comes from, how numbers are stored, and which hardware can run
+them.
 
 \subsection{INT8}
 
-INT8 models come from TensorFlow Lite. The model is quantized beforehand with the usual TensorFlow tools, which choose a scale and zero point for every tensor. ICDeCompiler takes these values as they are and does not change them.
+INT8 models come from TensorFlow Lite. The model is quantized beforehand with
+the usual TensorFlow tools, which choose a scale and zero point for every
+tensor. ICDeCompiler takes these values as they are and does not change them.
 
-Each layer multiplies 8-bit inputs by 8-bit weights and adds the products in a 32-bit accumulator. The result is then brought back to 8 bits with the scale and zero point of the next tensor. This step, called requantization, is expressed in TOSA as \texttt{tosa.rescale} and becomes a short loop in the generated C code.
+Each layer multiplies 8-bit inputs by 8-bit weights and adds the products in a
+32-bit accumulator. The result is then brought back to 8 bits with the scale
+and zero point of the next tensor. This step, called requantization, is
+expressed in TOSA as \texttt{tosa.rescale} and becomes a short loop in the
+generated C code.
 
-The arithmetic follows the TFLite reference closely. On the HAR model, the predicted class matches TFLite in 30 of 30 test inputs, and the raw outputs are bit-exact in 24 of 30. The remaining differences are at most one unit and come from rounding exact halves in the global average pooling layer.
+The arithmetic follows the TFLite interpreter closely. On the HAR model, over
+300 random inputs, the predicted class is the same as the interpreter's every
+time, and the raw outputs are bit-exact in 209. The rest differ by one unit.
 
 \subsection{Q8.8}
 
-Q8.8 models come from an  ordinary float model saved as a TensorFlow SavedModel. No quantization tools are needed.
+Q8.8 models come from an ordinary float model, converted to a \texttt{.tflite}
+file without quantization. No calibration data is needed.
 
-Every value is a 16-bit integer with 8 fractional bits, so 1.0 is stored as 256 and the smallest step is $1/256$. Weights are converted by multiplying by 256 and rounding. Biases are stored with 16 fractional bits in 32 bits, to match the accumulator. Batch normalization layers are folded into the weights of the convolution before them, so they cost nothing at run time. While converting, \texttt{build\_model.sh} checks that every weight fits in Q8.8 and reports it:
+Every value is a 16-bit integer with 8 fractional bits, so 1.0 is stored as
+256 and the smallest step is $1/256$. Weights are converted by multiplying by
+256 and rounding. Biases are stored with 16 fractional bits in 32 bits, to
+match the accumulator. Batch normalization layers are folded into the weights
+of the convolution before them when the model is converted, so they cost
+nothing at run time. While converting, \texttt{build\_model.sh} checks that
+every weight fits in Q8.8 and reports it:
 
 \begin{lstlisting}
 no saturation: every weight fits Q8.8
 \end{lstlisting}
 
-A layer multiplies two Q8.8 values, which gives a result with 16 fractional bits in a 32-bit accumulator. After the bias is added, the result is shifted right by 8 bits to return to Q8.8 Unlike INT8, the scale is the same everywhere, so there are no per-tensor parameters to carry.
+A weight that does not fit is clamped to the nearest value that does, and the
+script names the layers where that happened.
 
-On the HAR model, the predicted class matches the float model in 30 of 30 test inputs.
+A layer multiplies two Q8.8 values, which gives a result with 16 fractional
+bits in a 32-bit accumulator. After the bias is added, the result is shifted
+right by 8 bits to return to Q8.8. Unlike INT8, the scale is the same
+everywhere, so there are no per-tensor parameters to carry.
+
+On the HAR model, the predicted class is the same as the float model's in 299
+of 300 random inputs.
 
 \subsection{Comparison}
 
@@ -532,13 +694,13 @@ On the HAR model, the predicted class matches the float model in 30 of 30 test i
 \toprule
  & INT8 & Q8.8 \\
 \midrule
-Input model          & quantized \texttt{.tflite}  & float SavedModel \\
+Input model          & quantized \texttt{.tflite}  & float \texttt{.tflite} \\
 Storage              & \texttt{int8\_t}            & \texttt{int16\_t} \\
 Accumulator          & \texttt{int32\_t}           & \texttt{int32\_t}, Q16.16 \\
 Requantization       & scale and zero point        & shift right by 8 \\
 Value range          & set per tensor              & about $-128$ to $+128$ \\
 Runs on accelerator  & no                          & yes \\
-Compared against     & TFLite                      & float model \\
+Compared against     & quantized model             & float model \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -548,12 +710,12 @@ extra buffers, it uses more memory. For the intermediate results between
 layers:
 
 \begin{center}
-\begin{tabular}{lrr}
+\begin{tabular}{lrrr}
 \toprule
-Model & INT8 & Q8.8 with accelerator \\
+Model & INT8 & Q8.8 on CPU & Q8.8 with accelerator \\
 \midrule
-tiny-cnn (476 parameters)   & 773 B     & 2\,506 B \\
-HAR (12\,772 parameters)    & 24\,144 B & 60\,398 B \\
+tiny-cnn (476 parameters)   & 773 B     & 1\,034 B  & 2\,506 B \\
+HAR (12\,772 parameters)    & 24\,144 B & 32\,768 B & 60\,398 B \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -561,14 +723,16 @@ HAR (12\,772 parameters)    & 24\,144 B & 60\,398 B \\
 \subsection{Limits of Q8.8}
 
 Q8.8 has a fixed range. Any value larger than about 128 in magnitude does not
-fit, and values smaller than $1/256$ are lost. Most models trained on
-normalized data stay well inside this range, but this has to be checked for
-each new model, not assumed.
+fit, and values smaller than $1/256$ are lost. That holds for the values
+computed between layers and for the outputs of the model as much as for the
+weights. Most models trained on normalized data stay well inside this range,
+but this has to be checked for each new model, not assumed.
 
 Two checks help. \texttt{build\_model.sh} reports whether every weight fits,
 as shown above. For the values computed between layers,
-\texttt{verify\_q88.py} runs the Q8.8 arithmetic on the PC and compares the
-result with the float model, which shows whether the range is a problem.
+\texttt{verify\_q88.py} runs the generated code on the PC and compares the
+result with the float model (Section~\ref{sec:verify}), which shows whether
+the range is a problem.
 
 INT8 does not have this limit in the same way, since each tensor gets its own
 scale, but it needs a quantized model to start from.
@@ -580,9 +744,101 @@ scale, but it needs a quantized model to start from.
   \item The model should use the accelerator: Q8.8, since the accelerator
     takes 16-bit inputs.
   \item Only a float model is available and there is no time to quantize it:
-    Q8.8.
+    Q8.8, as long as its layers are among those the Q8.8 path takes
+    (Section~\ref{sec:layers}).
 \end{itemize}
 
 Running INT8 models on the accelerator is not supported yet.
+
+\section{The accelerator}
+\label{sec:accel}
+
+The accelerator is MatMulFIB, an $8\times8$ systolic array that multiplies
+two matrices. It takes Q8.8 operands, 16 bits each, and gives 32-bit results
+with 16 fractional bits. It does nothing else: the compiler's task is to find
+the matrix multiplications in a model and hand those over.
+
+\subsection{What is sent to the accelerator}
+
+Two kinds of layers contain such a multiplication. A dense layer is one
+already. A convolution becomes one after its input windows are laid out as the
+rows of a matrix, a rewrite known as im2col, which the compiler does by
+itself. Everything around the multiplication, such as adding the bias,
+shifting back to Q8.8, ReLU and pooling, stays on the CPU.
+
+A layer is sent to the accelerator when all of these hold:
+
+\begin{itemize}
+  \item its operands are 16-bit and its result 32-bit, which is what a Q8.8
+    model gives;
+  \item $K$, the number of products added up for one output value, is at most
+    128. For a dense layer that is the number of inputs; for a convolution it
+    is kernel height $\times$ kernel width $\times$ input channels;
+  \item the batch is one;
+  \item it has no zero point, and a convolution has no dilation.
+\end{itemize}
+
+A layer that fails one of them stays on the CPU, and the result of the model
+is the same. So that this never happens unnoticed, the compiler prints one
+warning for each such layer, with the reason:
+
+\begin{lstlisting}
+net.mlir:7:11: warning: convolution has a zero point, which the accelerator does not subtract; it stays on the CPU
+net.mlir:10:5: warning: matmul with K = 129 exceeds the accelerator limit of 128; it stays on the CPU
+\end{lstlisting}
+
+The first is what the convolutions and dense layers of an INT8 model give,
+which is why INT8 models run on the CPU even with \texttt{--array}.
+
+The im2col matrix costs memory. A convolution with a kernel of 15 taps over 3
+channels that gives 256 output positions needs a matrix of $256\times45$
+values. It is counted in the scratch memory of the summary, and is part of
+the reason that figure is larger with the accelerator than without.
+
+\subsection{The driver}
+
+The generated code reaches the accelerator through one function, declared in
+\texttt{systolic\_drv.h}:
+
+\begin{lstlisting}[language=C]
+int systolic_multiply_large_hwpe(int M, int K, int N,
+                                 int16_t *A, int16_t *B, int32_t *Res);
+\end{lstlisting}
+
+\texttt{A} is an $M\times K$ matrix, \texttt{B} is $K\times N$, and
+\texttt{Res} receives the $M\times N$ product. The function returns 0, or a
+negative code when the accelerator could not be used; the codes are defined in
+the header. The generated function stops at the first failure and returns that
+code to its caller.
+
+The header that comes with ICDeCompiler is the driver for MatMulFIB as it is
+integrated in PULPissimo. It copies the operands into a scratch region of
+memory the accelerator reads from, which starts at
+\texttt{SYSTOLIC\_HWPE\_TCDM\_BASE}: \texttt{0x1C010000}, unless the firmware
+defines another address before it includes the header. Nothing else may live
+in that region.
+
+This function is all the compiler knows about the hardware. When the
+accelerator changes, a driver that keeps the same function is enough for
+existing generated code to go on working.
+
+\section{Known limits}
+\label{sec:limits}
+
+\begin{itemize}
+  \item The generated code is correct, not fast: no fusion, no tiling, no
+    vectorization.
+  \item Shapes have to be fixed, with a batch of one for the accelerator.
+  \item INT8 models do not reach the accelerator.
+  \item The Q8.8 path takes models made of Conv1D, max pooling, global average
+    pooling and dense layers, with ReLU (Section~\ref{sec:layers}).
+  \item ReLU is the only activation the importers take. LSTM, GRU, average
+    pooling, transpose and Add with broadcasting are not supported either.
+  \item A layer with $K$ above 128 stays on the CPU.
+  \item The compiler itself reads more TOSA operators than the importers
+    produce; the table printed by the test suite lists them.
+    \texttt{transpose\_conv2d} is not among them.
+  \item Buffers share memory only when their element types are the same.
+\end{itemize}
 
 \end{document}
