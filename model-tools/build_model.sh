@@ -16,6 +16,8 @@
 # Produces, in the output directory:
 #   <name>.mlir          model structure as TOSA
 #   <name>.c             inference code
+#   <name>.h             its prototype, and <name>_infer(), which runs the
+#                        model with the weights below filled in
 #   <name>_weights.c/.h  weights and quantization parameters
 
 set -euo pipefail
@@ -151,6 +153,7 @@ python3 "$TOOLS/$IMPORT" "$MODEL" -o "$OUTDIR/${NAME}.mlir" --name "$NAME"
 echo
 echo "==> compiling to C"
 "$COMPILER" "$OUTDIR/${NAME}.mlir" $MODE -o "$OUTDIR/${NAME}.c"
+python3 "$TOOLS/infer_header.py" "$OUTDIR/${NAME}.h" "$OUTDIR/${NAME}_weights.h" --prefix "$NAME"
 
 echo
 echo "done. generated in $OUTDIR:"

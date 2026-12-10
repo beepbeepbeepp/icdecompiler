@@ -689,8 +689,9 @@ public:
     llvm::SmallDenseSet<StringRef> present;
     mod.walk([&](emitc::IncludeOp inc) { present.insert(inc.getInclude()); });
 
-    static constexpr StringRef needed[] = {
-        "stdint.h", "stddef.h", "stdbool.h", "stdlib.h"};
+    // What the emitted code always relies on: the fixed-width integers, size_t
+    // and bool. Nothing is allocated at run time, so stdlib.h is not needed.
+    static constexpr StringRef needed[] = {"stdint.h", "stddef.h", "stdbool.h"};
 
     OpBuilder builder(mod.getBodyRegion());
 
@@ -735,7 +736,7 @@ public:
     }
 
     builder.setInsertionPointToStart(mod.getBody());
-    for (StringRef hdr : llvm::reverse(ArrayRef<StringRef>(needed))) {
+    for (StringRef hdr : needed) {
       if (present.contains(hdr))
         continue;
       builder.create<emitc::IncludeOp>(mod.getLoc(),
@@ -1240,7 +1241,7 @@ public:
 
       auto arenaTy = MemRefType::get({arenaElems}, elemType);
       std::string name =
-          ("__icdec_arena" + Twine(arenaIdx++) + "_" + fn.getName()).str();
+          ("icdec_arena" + Twine(arenaIdx++) + "_" + fn.getName()).str();
 
       scratchBytes += arenaElems * bytesPerElement(elemType);
 
@@ -1320,7 +1321,7 @@ public:
     for (memref::AllocOp alloc : leftovers) {
       auto ty = alloc.getType();
       std::string name =
-          ("__icdec_buf" + Twine(spare++) + "_" + fn.getName()).str();
+          ("icdec_buf" + Twine(spare++) + "_" + fn.getName()).str();
 
       builder.setInsertionPointToStart(mod.getBody());
       builder.create<memref::GlobalOp>(

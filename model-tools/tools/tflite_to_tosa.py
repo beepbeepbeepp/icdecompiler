@@ -117,7 +117,15 @@ class Builder:
         self.lines = []
         self.names = {}          # tensor index -> SSA name
         self.params = []         # (ssa name, mlir type) for the function signature
+        self.layers = {}         # how many layers of each kind so far
         self._counter = 0
+
+    def layer(self, stem):
+        """Name of the next layer of a kind: conv1, conv2, ... These are the
+        names extract_weights.py gives the weight arrays, and the parameters
+        are named after them so that the generated header can pair the two."""
+        self.layers[stem] = self.layers.get(stem, 0) + 1
+        return f"{stem}{self.layers[stem]}"
 
     def fresh(self, hint="v"):
         self._counter += 1
@@ -126,21 +134,22 @@ class Builder:
     def emit(self, line):
         self.lines.append("    " + line)
 
-    def name_of(self, idx):
-        """SSA name for a tensor, creating a function parameter if it is a constant."""
+    def name_of(self, idx, name=None):
+        """SSA name for a tensor, creating a function parameter if it is a
+        constant. `name` is what the parameter is called when it is new."""
         if idx in self.names:
             return self.names[idx]
         m = self.model
-        n = self.fresh("p")
+        n = f"%{name}" if name else self.fresh("p")
         self.params.append((n, mlir_type(m.shape(idx), m.dtype(idx))))
         self.names[idx] = n
         return n
 
-    def name_of_as(self, idx, shape):
+    def name_of_as(self, idx, shape, name=None):
         """Like name_of, but declares the parameter with an overridden shape."""
         if idx in self.names:
             return self.names[idx]
-        n = self.fresh("p")
+        n = f"%{name}" if name else self.fresh("p")
         self.params.append((n, mlir_type(shape, self.model.dtype(idx))))
         self.names[idx] = n
         return n
@@ -284,9 +293,10 @@ def _conv2d(b, op):
     dst = op.outputs[0]
     m = b.model
 
+    layer = b.layer("conv")
     x = b.name_of(x_idx)
-    w = b.name_of(w_idx)
-    bias = b.name_of(bias_idx)
+    w = b.name_of(w_idx, f"{layer}_w")
+    bias = b.name_of(bias_idx, f"{layer}_b")
 
     in_shape = m.shape(x_idx)          # [N, H, W, C]
     w_shape = m.shape(w_idx)           # [F, KH, KW, C]
@@ -352,7 +362,8 @@ def _fully_connected(b, op):
            f" -> {mlir_type([1, in_shape[0], n_in], 'i8')}")
 
     # the weight parameter is declared already transposed to [1, in, out]
-    w = b.name_of_as(w_idx, [1, n_in, n_out])
+    layer = b.layer("fc")
+    w = b.name_of_as(w_idx, [1, n_in, n_out], f"{layer}_w")
 
     _, in_zps = m.quant(x_idx)
     _, w_zps = m.quant(w_idx)
@@ -375,7 +386,7 @@ def _fully_connected(b, op):
         b.emit(f"{bs} = tosa.const_shape {{values = dense<[1, 1, {n_out}]>"
                f" : tensor<3xindex>}} : () -> !tosa.shape<3>")
         b_r = b.fresh("v")
-        b.emit(f"{b_r} = tosa.reshape {b.name_of(bias_idx)}, {bs}"
+        b.emit(f"{b_r} = tosa.reshape {b.name_of(bias_idx, f'{layer}_b')}, {bs}"
                f" : ({mlir_type(m.shape(bias_idx), 'i32')}, !tosa.shape<3>)"
                f" -> {mlir_type([1, 1, n_out], 'i32')}")
         n_add = b.fresh("a")
@@ -514,9 +525,10 @@ def _depthwise_conv2d(b, op):
     KH, KW, CM = w_tfl[1], w_tfl[2], w_tfl[3]
     w_shape = [KH, KW, C, CM // C]
 
+    layer = b.layer("dwconv")
     x = b.name_of(x_idx)
-    w = b.name_of_as(w_idx, w_shape)
-    bias = b.name_of(bias_idx)
+    w = b.name_of_as(w_idx, w_shape, f"{layer}_w")
+    bias = b.name_of(bias_idx, f"{layer}_b")
 
     sh, sw = opts.StrideH(), opts.StrideW()
     dh, dw = opts.DilationHFactor(), opts.DilationWFactor()
@@ -628,7 +640,7 @@ def main():
 
     # graph input becomes the first function parameter
     in_idx = m.sg.Inputs(0)
-    b.name_of(in_idx)
+    b.name_of(in_idx, "input")
 
     try:
         for op in m.operators():
@@ -641,7 +653,7 @@ def main():
     out_idx = m.sg.Outputs(0)
     out_shape = m.shape(out_idx)
     out_dtype = m.dtype(out_idx)
-    dst = b.fresh("dst")
+    dst = "%out"
     result = b.names[out_idx]
 
     sig = ", ".join(f"{n}: {t}" for n, t in b.params)

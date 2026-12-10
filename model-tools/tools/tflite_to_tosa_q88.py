@@ -56,8 +56,10 @@ class Builder:
     def emit(self, line):
         self.lines.append("    " + line)
 
-    def param(self, shape, dtype, hint="p"):
-        n = self.fresh(hint)
+    def param(self, shape, dtype, name):
+        """A function parameter. Its name is what the generated header shows,
+        and for a weight it is the name of the array in the weights file."""
+        n = f"%{name}"
         self.params.append((n, mlir_type(shape, dtype)))
         return n
 
@@ -125,8 +127,10 @@ def _conv1d(b, st, cfg):
     w_shape = [F, 1, K, Cin]
     out_shape = [1, 1, Lo, F]
 
-    n_w = b.param(w_shape, "i16", "w")
-    n_b = b.param([F], "i32", "b")
+    st["convs"] = st.get("convs", 0) + 1
+    layer = f"conv{st['convs']}"
+    n_w = b.param(w_shape, "i16", f"{layer}_w")
+    n_b = b.param([F], "i32", f"{layer}_b")
     n_izp = b.const([0], [1], "i16")
     n_wzp = b.const([0], [1], "i16")
 
@@ -215,8 +219,10 @@ def _gap(b, st, cfg):
 def _dense(b, st, cfg):
     _, Cin, Cout = cfg["w"].shape
 
-    n_w = b.param([1, Cin, Cout], "i16", "w")
-    n_b = b.param([Cout], "i32", "b")
+    st["denses"] = st.get("denses", 0) + 1
+    layer = f"fc{st['denses']}"
+    n_w = b.param([1, Cin, Cout], "i16", f"{layer}_w")
+    n_b = b.param([Cout], "i32", f"{layer}_b")
     n_azp = b.const([0], [1], "i16")
     n_bzp = b.const([0], [1], "i16")
 
@@ -282,7 +288,7 @@ def main():
         pooled = pooled or kind == "gap"
 
     out_shape = [1, 1, st["channels"]]
-    dst = b.fresh("dst")
+    dst = "%out"
     sig = ", ".join(f"{n}: {t}" for n, t in b.params)
     sig += f", {dst}: memref<" + "x".join(map(str, out_shape)) + "xi16>"
 

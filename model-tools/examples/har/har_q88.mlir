@@ -1,67 +1,67 @@
 module {
-  func.func @har_model(%input1: tensor<1x1x512x3xi16>, %w2: tensor<16x1x15x3xi16>, %b3: tensor<16xi32>, %w14: tensor<32x1x7x16xi16>, %b15: tensor<32xi32>, %w26: tensor<64x1x3x32xi16>, %b27: tensor<64xi32>, %w46: tensor<1x64x32xi16>, %b47: tensor<32xi32>, %w60: tensor<1x32x4xi16>, %b61: tensor<4xi32>, %dst73: memref<1x1x4xi16>) {
-    %c4 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %c5 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %a6 = tosa.conv2d %input1, %w2, %b3, %c4, %c5 { acc_type = i32, dilation = array<i64: 1, 1>, pad = array<i64: 0, 0, 6, 7>, stride = array<i64: 1, 2> } : (tensor<1x1x512x3xi16>, tensor<16x1x15x3xi16>, tensor<16xi32>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x256x16xi32>
-    %c7 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c8 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
-    %c9 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c10 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %r11 = tosa.rescale %a6, %c7, %c8, %c9, %c10 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x256x16xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x256x16xi16>
-    %v12 = tosa.clamp %r11 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x256x16xi16>) -> tensor<1x1x256x16xi16>
-    %v13 = tosa.max_pool2d %v12 { kernel = array<i64: 1, 2>, pad = array<i64: 0, 0, 0, 0>, stride = array<i64: 1, 2> } : (tensor<1x1x256x16xi16>) -> tensor<1x1x128x16xi16>
-    %c16 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+  func.func @har_model(%input: tensor<1x1x512x3xi16>, %conv1_w: tensor<16x1x15x3xi16>, %conv1_b: tensor<16xi32>, %conv2_w: tensor<32x1x7x16xi16>, %conv2_b: tensor<32xi32>, %conv3_w: tensor<64x1x3x32xi16>, %conv3_b: tensor<64xi32>, %fc1_w: tensor<1x64x32xi16>, %fc1_b: tensor<32xi32>, %fc2_w: tensor<1x32x4xi16>, %fc2_b: tensor<4xi32>, %out: memref<1x1x4xi16>) {
+    %c1 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %c2 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %a3 = tosa.conv2d %input, %conv1_w, %conv1_b, %c1, %c2 { acc_type = i32, dilation = array<i64: 1, 1>, pad = array<i64: 0, 0, 6, 7>, stride = array<i64: 1, 2> } : (tensor<1x1x512x3xi16>, tensor<16x1x15x3xi16>, tensor<16xi32>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x256x16xi32>
+    %c4 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c5 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
+    %c6 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c7 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %r8 = tosa.rescale %a3, %c4, %c5, %c6, %c7 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x256x16xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x256x16xi16>
+    %v9 = tosa.clamp %r8 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x256x16xi16>) -> tensor<1x1x256x16xi16>
+    %v10 = tosa.max_pool2d %v9 { kernel = array<i64: 1, 2>, pad = array<i64: 0, 0, 0, 0>, stride = array<i64: 1, 2> } : (tensor<1x1x256x16xi16>) -> tensor<1x1x128x16xi16>
+    %c11 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %c12 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %a13 = tosa.conv2d %v10, %conv2_w, %conv2_b, %c11, %c12 { acc_type = i32, dilation = array<i64: 1, 1>, pad = array<i64: 0, 0, 2, 3>, stride = array<i64: 1, 2> } : (tensor<1x1x128x16xi16>, tensor<32x1x7x16xi16>, tensor<32xi32>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x64x32xi32>
+    %c14 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c15 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
+    %c16 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
     %c17 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %a18 = tosa.conv2d %v13, %w14, %b15, %c16, %c17 { acc_type = i32, dilation = array<i64: 1, 1>, pad = array<i64: 0, 0, 2, 3>, stride = array<i64: 1, 2> } : (tensor<1x1x128x16xi16>, tensor<32x1x7x16xi16>, tensor<32xi32>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x64x32xi32>
-    %c19 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c20 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
-    %c21 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
+    %r18 = tosa.rescale %a13, %c14, %c15, %c16, %c17 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x64x32xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x64x32xi16>
+    %v19 = tosa.clamp %r18 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x64x32xi16>) -> tensor<1x1x64x32xi16>
+    %v20 = tosa.max_pool2d %v19 { kernel = array<i64: 1, 2>, pad = array<i64: 0, 0, 0, 0>, stride = array<i64: 1, 2> } : (tensor<1x1x64x32xi16>) -> tensor<1x1x32x32xi16>
+    %c21 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
     %c22 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %r23 = tosa.rescale %a18, %c19, %c20, %c21, %c22 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x64x32xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x64x32xi16>
-    %v24 = tosa.clamp %r23 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x64x32xi16>) -> tensor<1x1x64x32xi16>
-    %v25 = tosa.max_pool2d %v24 { kernel = array<i64: 1, 2>, pad = array<i64: 0, 0, 0, 0>, stride = array<i64: 1, 2> } : (tensor<1x1x64x32xi16>) -> tensor<1x1x32x32xi16>
-    %c28 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %c29 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %a30 = tosa.conv2d %v25, %w26, %b27, %c28, %c29 { acc_type = i32, dilation = array<i64: 1, 1>, pad = array<i64: 0, 0, 1, 1>, stride = array<i64: 1, 1> } : (tensor<1x1x32x32xi16>, tensor<64x1x3x32xi16>, tensor<64xi32>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x32x64xi32>
-    %c31 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c32 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
-    %c33 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c34 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %r35 = tosa.rescale %a30, %c31, %c32, %c33, %c34 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x32x64xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x32x64xi16>
-    %v36 = tosa.clamp %r35 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x32x64xi16>) -> tensor<1x1x32x64xi16>
-    %s37 = tosa.const_shape {values = dense<[1, 32, 64]> : tensor<3xindex>} : () -> !tosa.shape<3>
-    %v38 = tosa.reshape %v36, %s37 : (tensor<1x1x32x64xi16>, !tosa.shape<3>) -> tensor<1x32x64xi16>
-    %v39 = tosa.cast %v38 : (tensor<1x32x64xi16>) -> tensor<1x32x64xi32>
-    %a40 = tosa.reduce_sum %v39 {axis = 1 : i32} : (tensor<1x32x64xi32>) -> tensor<1x1x64xi32>
-    %c41 = "tosa.const"() {values = dense<67108864> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c42 = "tosa.const"() {values = dense<31> : tensor<1xi8>} : () -> tensor<1xi8>
-    %c43 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c44 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %r45 = tosa.rescale %a40, %c41, %c42, %c43, %c44 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x64xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x64xi16>
+    %a23 = tosa.conv2d %v20, %conv3_w, %conv3_b, %c21, %c22 { acc_type = i32, dilation = array<i64: 1, 1>, pad = array<i64: 0, 0, 1, 1>, stride = array<i64: 1, 1> } : (tensor<1x1x32x32xi16>, tensor<64x1x3x32xi16>, tensor<64xi32>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x32x64xi32>
+    %c24 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c25 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
+    %c26 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c27 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %r28 = tosa.rescale %a23, %c24, %c25, %c26, %c27 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x32x64xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x32x64xi16>
+    %v29 = tosa.clamp %r28 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x32x64xi16>) -> tensor<1x1x32x64xi16>
+    %s30 = tosa.const_shape {values = dense<[1, 32, 64]> : tensor<3xindex>} : () -> !tosa.shape<3>
+    %v31 = tosa.reshape %v29, %s30 : (tensor<1x1x32x64xi16>, !tosa.shape<3>) -> tensor<1x32x64xi16>
+    %v32 = tosa.cast %v31 : (tensor<1x32x64xi16>) -> tensor<1x32x64xi32>
+    %a33 = tosa.reduce_sum %v32 {axis = 1 : i32} : (tensor<1x32x64xi32>) -> tensor<1x1x64xi32>
+    %c34 = "tosa.const"() {values = dense<67108864> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c35 = "tosa.const"() {values = dense<31> : tensor<1xi8>} : () -> tensor<1xi8>
+    %c36 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c37 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %r38 = tosa.rescale %a33, %c34, %c35, %c36, %c37 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x64xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x64xi16>
+    %c39 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %c40 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %a41 = tosa.matmul %r38, %fc1_w, %c39, %c40 : (tensor<1x1x64xi16>, tensor<1x64x32xi16>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x32xi32>
+    %s42 = tosa.const_shape {values = dense<[1, 1, 32]> : tensor<3xindex>} : () -> !tosa.shape<3>
+    %v43 = tosa.reshape %fc1_b, %s42 : (tensor<32xi32>, !tosa.shape<3>) -> tensor<1x1x32xi32>
+    %a44 = tosa.add %a41, %v43 : (tensor<1x1x32xi32>, tensor<1x1x32xi32>) -> tensor<1x1x32xi32>
+    %c45 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c46 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
+    %c47 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
     %c48 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %c49 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %a50 = tosa.matmul %r45, %w46, %c48, %c49 : (tensor<1x1x64xi16>, tensor<1x64x32xi16>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x32xi32>
-    %s51 = tosa.const_shape {values = dense<[1, 1, 32]> : tensor<3xindex>} : () -> !tosa.shape<3>
-    %v52 = tosa.reshape %b47, %s51 : (tensor<32xi32>, !tosa.shape<3>) -> tensor<1x1x32xi32>
-    %a53 = tosa.add %a50, %v52 : (tensor<1x1x32xi32>, tensor<1x1x32xi32>) -> tensor<1x1x32xi32>
-    %c54 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c55 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
-    %c56 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c57 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %r58 = tosa.rescale %a53, %c54, %c55, %c56, %c57 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x32xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x32xi16>
-    %v59 = tosa.clamp %r58 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x32xi16>) -> tensor<1x1x32xi16>
-    %c62 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %c63 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %a64 = tosa.matmul %v59, %w60, %c62, %c63 : (tensor<1x1x32xi16>, tensor<1x32x4xi16>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x4xi32>
-    %s65 = tosa.const_shape {values = dense<[1, 1, 4]> : tensor<3xindex>} : () -> !tosa.shape<3>
-    %v66 = tosa.reshape %b61, %s65 : (tensor<4xi32>, !tosa.shape<3>) -> tensor<1x1x4xi32>
-    %a67 = tosa.add %a64, %v66 : (tensor<1x1x4xi32>, tensor<1x1x4xi32>) -> tensor<1x1x4xi32>
-    %c68 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c69 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
-    %c70 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
-    %c71 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
-    %r72 = tosa.rescale %a67, %c68, %c69, %c70, %c71 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x4xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x4xi16>
-    bufferization.materialize_in_destination %r72 in restrict writable %dst73 : (tensor<1x1x4xi16>, memref<1x1x4xi16>) -> ()
+    %r49 = tosa.rescale %a44, %c45, %c46, %c47, %c48 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x32xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x32xi16>
+    %v50 = tosa.clamp %r49 { min_val = 0 : i16, max_val = 32767 : i16 } : (tensor<1x1x32xi16>) -> tensor<1x1x32xi16>
+    %c51 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %c52 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %a53 = tosa.matmul %v50, %fc2_w, %c51, %c52 : (tensor<1x1x32xi16>, tensor<1x32x4xi16>, tensor<1xi16>, tensor<1xi16>) -> tensor<1x1x4xi32>
+    %s54 = tosa.const_shape {values = dense<[1, 1, 4]> : tensor<3xindex>} : () -> !tosa.shape<3>
+    %v55 = tosa.reshape %fc2_b, %s54 : (tensor<4xi32>, !tosa.shape<3>) -> tensor<1x1x4xi32>
+    %a56 = tosa.add %a53, %v55 : (tensor<1x1x4xi32>, tensor<1x1x4xi32>) -> tensor<1x1x4xi32>
+    %c57 = "tosa.const"() {values = dense<1073741824> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c58 = "tosa.const"() {values = dense<38> : tensor<1xi8>} : () -> tensor<1xi8>
+    %c59 = "tosa.const"() {values = dense<0> : tensor<1xi32>} : () -> tensor<1xi32>
+    %c60 = "tosa.const"() {values = dense<0> : tensor<1xi16>} : () -> tensor<1xi16>
+    %r61 = tosa.rescale %a56, %c57, %c58, %c59, %c60 { scale32 = true, rounding_mode = #tosa.rounding_mode<SINGLE_ROUND>, per_channel = false, input_unsigned = false, output_unsigned = false } : (tensor<1x1x4xi32>, tensor<1xi32>, tensor<1xi8>, tensor<1xi32>, tensor<1xi16>) -> tensor<1x1x4xi16>
+    bufferization.materialize_in_destination %r61 in restrict writable %out : (tensor<1x1x4xi16>, memref<1x1x4xi16>) -> ()
     return
   }
 }

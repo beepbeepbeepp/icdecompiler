@@ -19,9 +19,10 @@ tar xzf icdecompiler-bin-*.tar.gz && cd icdecompiler
 ./model-tools/build_model.sh --int8 model.tflite net -o out/
 ```
 
-That produces `net.c`, `net_weights.c`, `net_weights.h` and `net.mlir` in
-`out/`. Add them to the firmware next to `main.c` and build with the target's
-toolchain.
+That produces `net.c`, `net.h`, `net_weights.c`, `net_weights.h` and
+`net.mlir` in `out/`. Add the C files and headers to the firmware next to
+`main.c`, include `net.h`, call `net_infer(input, output)`, and build with the
+target's toolchain.
 
 For the accelerator, start from the float model and quantize to Q8.8:
 

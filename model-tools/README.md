@@ -44,12 +44,13 @@ file can be given in its place: it is converted first, with
 `tools/to_float_tflite.py`, and that is the only step of the Q8.8 path that
 needs TensorFlow.
 
-Produces four files in `out/`:
+Produces these files in `out/`:
 
 | File | Contents |
 |---|---|
 | `har.mlir` | model structure as TOSA |
 | `har.c` | inference code |
+| `har.h` | its prototype, and `har_infer()`, which runs the model with its weights filled in |
 | `har_weights.c` `.h` | weights and quantization parameters |
 
 The name `har` sets the symbol prefix in the C code and the name of the

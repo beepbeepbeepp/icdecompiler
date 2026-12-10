@@ -73,7 +73,9 @@ TensorFlow:
     ./model-tools/build_model.sh --int8 model.tflite net -o out/
     ./model-tools/build_model.sh --q88  model_float.tflite net -o out/ --array
 
-Produces net.c, net_weights.c, net_weights.h and net.mlir in out/.
+Produces net.c, net.h, net_weights.c, net_weights.h and net.mlir in out/.
+net.h has the prototype and net_infer(input, output), which runs the model
+with its weights filled in.
 
 In array mode the generated code includes systolic_drv.h. The copy here is the
 HWPE driver for the MatMulFIB accelerator on PULPissimo, K up to 128 per call.

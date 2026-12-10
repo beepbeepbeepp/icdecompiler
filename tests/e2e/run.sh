@@ -85,6 +85,15 @@ else
     fi
   done
   echo "OK: the importer produces tiny.mlir and the weights from the float .tflite"
+
+  # build_model.sh also leaves tiny.h: the prototype, and tiny_infer(), which
+  # runs the model with its weights filled in. The same program built on that
+  # header has to give the same logits.
+  gcc $STRICT_CFLAGS -O2 -DUSE_HEADER -I"$TMP/regen" \
+      "$TMP/regen/tiny.c" "$TMP/regen/tiny_weights.c" "$HERE/main_tiny.c" \
+      -o "$TMP/tiny_header"
+  "$TMP/tiny_header"
+  echo "OK: tiny_infer() from the generated header gives the expected logits"
 fi
 
 # Against the float model itself, run by the TFLite interpreter on thirty
