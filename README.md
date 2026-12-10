@@ -4,9 +4,12 @@ Compiles ML models to C for RISC-V targets, offloading matrix multiplication to
 a systolic array accelerator when one is available.
 
 A trained model goes in; C code that GCC compiles for the target comes out.
-Input to the compiler proper is MLIR in the TOSA dialect, produced from TFLite
-or Keras models by the tools in `model-tools/`. There is no LLVM IR step,
+Input to the compiler proper is MLIR in the TOSA dialect, produced from a
+`.tflite` model by the tools in `model-tools/`. There is no LLVM IR step,
 because the targets here use the PULP GCC toolchain rather than clang.
+
+Developed and tested on Linux (Ubuntu 24.04, x86-64). On Windows it is meant
+to be used inside WSL2, which has not been tested.
 
 ## Quick start
 
@@ -50,14 +53,17 @@ not included, since they arrive as parameters.
 
 ```
 icdecompiler          compiler driver, the script you run
-model-tools/          weight extraction, TFLite/Keras to TOSA, verification
+setup.sh              sets up the Python environment of model-tools
+model-tools/          weights, TFLite to TOSA, verification, examples
 runtime/              soft-float expf for cores without an FPU
+systolic_drv.h        driver of the MatMulFIB accelerator
 tests/                numeric, compile, operator-coverage and end-to-end suites
-docs/                 guides
+docs/manual/          the manual, in LaTeX
 make-release.sh       packages compiler and tools for distribution
 include/ lib/         compiler passes
 icdec-opt/            MLIR pass pipeline tool
 icdec-translate/      MLIR to C
+VERSION CHANGELOG.md  the version, and what changed in it
 ```
 
 ## INT8 or Q8.8
@@ -69,8 +75,8 @@ icdec-translate/      MLIR to C
 | Accelerator | not yet, runs on CPU | yes |
 
 INT8 layers carry zero points, and the accelerator path only takes Q8.8 for
-now. With `--array` an INT8 model still falls back to the CPU and stays
-correct.
+now. With `--array` an INT8 model still falls back to the CPU, with a warning
+for each layer, and stays correct.
 
 ## Building from source
 
@@ -116,6 +122,9 @@ them into matrix multiplies first.
 |---|---|
 | `icdec-compile` | full pipeline, matmul offloaded |
 | `icdec-compile-cpu` | full pipeline, CPU only |
+| `icdec-validate-input` | refuses input the pipeline cannot compile, with the reason |
+| `icdec-return-status` | every model function returns a status |
+| `icdec-record-cpu-macs` | counts the multiply-accumulate work left on the CPU |
 | `icdec-conv-to-im2col` | rewrites convolutions as matrix multiplies |
 | `icdec-matmul-to-systolic` | matmul becomes a driver call |
 | `icdec-out-param` | memref returns become output parameters |
@@ -129,8 +138,9 @@ them into matrix multiplies first.
 
 Most of these exist because the bundled emitc conversion does not handle those
 cases; without them the output does not compile. `icdec-alloc-to-arena` is the
-exception: on the HAR model it brings working memory from about 70 KB to 24 KB,
-which is the difference between fitting on the board and not.
+exception: it lets buffers that are never in use at the same time share
+memory. The HAR model needs 60 KB of working memory built for the accelerator
+and 32 KB built for the CPU.
 
 ## Math functions on cores without an FPU
 
@@ -148,6 +158,11 @@ No fusion, no tiling, no vectorization. The generated code is correct, not
 fast.
 
 INT8 models do not reach the accelerator yet; see above.
+
+The Q8.8 importer takes models made of Conv1D, max pooling, global average
+pooling and dense layers, with ReLU. Anything else is refused with the reason.
+
+`transpose_conv2d` does not compile.
 
 The current bitstream takes K up to 128 per accelerator call. A matmul with a
 larger reduction dimension, or a convolution whose KH×KW×C is larger, stays on

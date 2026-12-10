@@ -73,17 +73,25 @@ are rounded once instead of twice.
 
 ## Supported layers
 
-- Conv1D and Conv2D
-- DepthwiseConv1D and DepthwiseConv2D
-- Add, for residual connections (same-shape inputs only)
-- MaxPooling
-- Dense, with or without bias
-- GlobalAveragePooling
-- Reshape, Flatten
-- Softmax, which is skipped since argmax is enough for classification
+| Layer | INT8 | Q8.8 |
+|---|---|---|
+| Conv1D | yes | yes |
+| Conv2D | yes | no |
+| DepthwiseConv1D, DepthwiseConv2D | yes | no |
+| Dense, with or without bias | yes | yes |
+| MaxPooling | yes | 1D |
+| GlobalAveragePooling | yes | 1D |
+| Add, for residual connections, same-shape inputs only | yes | no |
+| Reshape, and Flatten in a model with a fixed batch of one | yes | no |
+| ReLU | yes | yes |
+| Softmax at the end, skipped since the largest output is the same | yes | yes |
 
-Not yet supported: LSTM, GRU, AveragePooling, Transpose, Add with
-broadcasting.
+Not yet supported on either path: LSTM, GRU, AveragePooling, Transpose, Add
+with broadcasting, and activations other than ReLU.
+
+Flatten needs the fixed batch because the converter otherwise computes the new
+shape at run time, with operators the importer does not take. Give the model a
+batch size of one before converting: `keras.Input(shape=..., batch_size=1)`.
 
 INT8 models run on the CPU. Their convolutions and dense layers carry zero
 points, and the accelerator path only takes Q8.8 for now, so with `--array`
@@ -140,7 +148,10 @@ model-tools/
 ├── tools/                     scripts build_model.sh calls
 ├── testbench/                 host wrappers for verification
 │   └── host/                  stand-in for the accelerator driver, for a PC
-└── examples/har/              example model
+└── examples/
+    ├── har/                   the HAR model as TOSA; the model itself is not here
+    ├── tiny-cnn/              a small model with random weights, used by the tests
+    └── test-models/           small models made to catch importer mistakes
 ```
 
 ## Things worth knowing
@@ -153,6 +164,7 @@ For Q8.8, BatchNorm is folded into the preceding convolution. Weights and
 activations use `int16_t` with eight fractional bits; biases use `int32_t` in
 Q16.16 so they add straight into the accumulator.
 
-Q8.8 only holds values from about −128 to 128. The script reports any weight
-that saturates. Activation ranges are not checked automatically: the HAR model
-stays well inside the range, but a model with larger values might not.
+Q8.8 only holds values from about −128 to 128. A weight that does not fit is
+clamped, and the script reports it on stderr, by layer. Activation ranges are
+not checked automatically, and what the model returns is Q8.8 as well: the HAR
+model stays well inside the range, but a model with larger values might not.
