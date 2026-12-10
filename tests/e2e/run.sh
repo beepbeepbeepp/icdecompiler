@@ -129,6 +129,7 @@ fi
 #                axis is averaged: the importer has to read that from the model
 #   pool_same    a max pooling with "same" padding over an odd length, and
 #                layers without a bias
+#   dw_residual  a depthwise convolution and a residual add
 #
 # Arguments: model file without _int8.tflite, name of the generated function,
 # input length, host wrapper in model-tools/testbench.
@@ -160,6 +161,7 @@ if ! python3 -c "import numpy, tflite, ai_edge_litert" > /dev/null 2>&1; then
 else
   check_int8_model mean_square mean_sq   16 test_host_mean.c
   check_int8_model pool_same   pool_same 15 test_host_pool.c
+  check_int8_model dw_residual dw        128 test_host_dw.c
 fi
 
 # What the importers do not take has to be refused with the reason, and what
