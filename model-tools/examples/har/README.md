@@ -11,7 +11,7 @@ To run this example, copy two things into this directory:
 | `model_int8.tflite` | the INT8 path |
 | `savedmodelhar/` | the Q8.8 path |
 
-Both live in `TinyML-ARM/har-ppg-imu-edge/experiments/20260708_acconly_deploy`.
+Both come from the lab's HAR experiment; ask the maintainers for them.
 
 Then:
 
